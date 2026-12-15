@@ -38,6 +38,13 @@ import {
 import styles from "./uploadpost.module.css";
 import { getUser } from "../../api/session";
 
+const user = getUser();
+if(!user){
+  alert("Please login to create a post.");
+}
+console.log("User:", user);
+
+
 const DRAFT_KEY = "alumniPortal.createPost.draft.v2";
 const AUTOSAVE_DELAY_MS = 800;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -955,79 +962,92 @@ export default function UploadPost({ onPublish, onCancel }) {
     return Object.keys(e).length === 0;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+const handleSubmit = async (e) => {
+  e.preventDefault();
 
-    if (isSubmitting) return;
-    if (!validate()) return;
+  if (isSubmitting) return;
+  if (!validate()) return;
 
-    if (!user) {
-      showAlert("Your session has expired. Please log in again.", "Not logged in");
-      return;
+  setIsSubmitting(true);
+
+  // ---- Payload (multipart/form-data) -------------------------------------
+  const formData = new FormData();
+
+  const put = (key, value) => {
+    const v = typeof value === "string" ? value.trim() : value;
+    if (v) formData.append(key, v);
+  };
+   
+  put("title", post.title);
+  formData.append("content", post.content);
+  put("link", post.link);
+  put("startTime", post.startTime);
+  put("endTime", post.endTime);
+  put("deadline", post.deadline);
+  put("company", post.company);
+  put("role", post.role);
+  put("eligibility", post.eligibility);
+  put("location", post.location);
+  put("package", post.package);
+
+  formData.append("type", post.type);
+  formData.append("freshers", String(post.freshers));
+  formData.append("remote", String(post.remote));
+  formData.append("referralAvailable", String(post.referralAvailable));
+  formData.append("email",user.email);
+  formData.append("Userrole",user.role);
+
+  post.skills.forEach((s) => {
+    formData.append("skills", s);
+  });
+
+  files.forEach((f) => {
+    formData.append("files", f.file);
+  });
+
+  try {
+  
+ console.log(formData);
+  await api.post("/posts", formData);
+ 
+
+  setSubmitted(true);
+
+  clearTimeout(toastTimer.current);
+  toastTimer.current = setTimeout(
+    () => setSubmitted(false),
+    2600
+  );
+
+  files.forEach((f) => {
+    if (f.url) {
+      URL.revokeObjectURL(f.url);
     }
+  });
 
-    setIsSubmitting(true);
+  setPost(EMPTY_POST);
+  setContentText("");
+  setFiles([]);
+  setErrors({});
+  clearDraft();
 
-    try {
-      // ---- Payload (multipart/form-data) ----
-      const formData = new FormData();
-
-      const put = (key, value) => {
-        const v = typeof value === "string" ? value.trim() : value;
-        if (v) formData.append(key, v);
-      };
-
-      put("title", post.title);
-      formData.append("content", post.content);
-      put("link", post.link);
-      put("startTime", post.startTime);
-      put("endTime", post.endTime);
-      put("deadline", post.deadline);
-      put("company", post.company);
-      put("role", post.role);
-      put("eligibility", post.eligibility);
-      put("location", post.location);
-      put("package", post.package);
-
-      formData.append("type", post.type);
-      formData.append("freshers", String(post.freshers));
-      formData.append("remote", String(post.remote));
-      formData.append("referralAvailable", String(post.referralAvailable));
-      formData.append("email", user.email);
-      formData.append("Userrole", user.role);
-
-      post.skills.forEach((s) => formData.append("skills", s));
-      files.forEach((f) => formData.append("files", f.file));
-
-      console.log(formData);
-      await api.post("/posts", formData);
-
-      setSubmitted(true);
-      clearTimeout(toastTimer.current);
-      toastTimer.current = setTimeout(() => setSubmitted(false), 2600);
-
-      files.forEach((f) => { if (f.url) URL.revokeObjectURL(f.url); });
-
-      setPost(EMPTY_POST);
-      setContentText("");
-      setFiles([]);
-      setErrors({});
-      clearDraft();
-
-      onPublish?.();
-
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch (err) {
-      showAlert(
-        err?.response?.data?.message ||
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
+}
+ catch (err) {
+    showAlert(
+      err?.response?.data?.message ||
         err?.message ||
         "Something went wrong while publishing. Please try again.",
-        "Couldn't publish post"
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+      "Couldn't publish post"
+    );
+  } finally {
+    setIsSubmitting(false);
+  }
+};
+
 
   // Falls back to browser-back when no onCancel prop is passed.
   const leavePage = () => (onCancel ? onCancel() : window.history.back());
@@ -1056,6 +1076,9 @@ export default function UploadPost({ onPublish, onCancel }) {
 
   return (
     <div className={styles.page}>
+      {/* <TopHeader /> */}
+      {/* <Navbar /> */}
+
       <main className={styles.main}>
         <div className={styles.container}>
           {/* 2) Title container */}

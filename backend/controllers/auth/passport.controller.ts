@@ -108,7 +108,7 @@ export const googleLogin = async (
     };
 
     // Successful login
-    res.redirect(`${clientUrl}/login`);
+    res.redirect(`${clientUrl}/${payload.role==="ALUMNI" ? "alumni": payload.role==="STUDENT" ? "student" : payload.role ==="ADMIN" ? "admin" : ""}`);
   } catch (error) {
     console.error("Error in googleLogin:", error);
 
