@@ -3,16 +3,16 @@
 ========================================================= */
 
 .ev-page {
-  --maroon: #800000;
-  --dark-maroon: #5c0000;
+  --maroon: #7a1f2b;
+  --dark-maroon: #641923;
   --deep-maroon: #3b0000;
-  --gold: #fdcc03;
+  --gold: #f5b301;
   --gold-light: #ffe97a;
   --gold-dark: #d6aa00;
-  --cream: #faf9f5;
-  --light: #f4f4f2;
-  --text: #222222;
-  --muted: #6b6b6b;
+  --cream: #ffffff;
+  --light: #fffdf8;
+  --text: #292929;
+  --muted: #777777;
 
   width: 100%;
   max-width: 100vw;

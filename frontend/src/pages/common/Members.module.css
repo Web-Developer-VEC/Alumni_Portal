@@ -4,7 +4,7 @@
 
     padding: 32px;
 
-    background: #faf8f2;
+    background: #ffffff;
 
     font-family: "Poppins", sans-serif;
 }
@@ -1037,6 +1037,7 @@
 .modal-close:hover {
     background: #eee8dc;
 }
+
 .modal-profile-header {
     display: flex;
     align-items: center;
@@ -1469,4 +1470,4 @@
 
 .empty-members button:hover {
     background: #5c1620;
-}
+}

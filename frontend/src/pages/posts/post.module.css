@@ -3063,20 +3063,20 @@
    ========================================================================== */
 
 :root {
-  --color-page-bg: #fffffff4;
+  --color-page-bg: #ffffff;
   --color-white: #ffffff;
-  --color-ink: #2a1519;
+  --color-ink: #292929;
   --color-ink-soft: #3a1f26;
-  --color-text: #54494d;
-  --color-text-muted: #8a7f78;
-  --color-border: #efe6da;
-  --color-border-soft: #e6d9c6;
-  --color-surface: #faf5ec;
+  --color-text: #555555;
+  --color-text-muted: #777777;
+  --color-border: #e8dfcf;
+  --color-border-soft: #eee7da;
+  --color-surface: #fffdf8;
   --color-surface-hover: #f4ead9;
 
-  --color-maroon: #7b1028;
-  --color-maroon-deep: #5a0a1d;
-  --color-yellow: #fdcc03;
+  --color-maroon: #7a1f2b;
+  --color-maroon-deep: #641923;
+  --color-yellow: #f5b301;
   --color-orange: var(--color-yellow);
   --color-orange-dark: var(--color-maroon);
   --color-orange-bg: #fff6d4;
@@ -3141,7 +3141,7 @@
   box-shadow: var(--shadow-sm);
 }
 .controlsSearchInput {
-  background: #fffffff4;
+  background: #fffdf8;
   border: 1px solid var(--color-border);
   box-shadow: none;
   color: var(--color-ink);
