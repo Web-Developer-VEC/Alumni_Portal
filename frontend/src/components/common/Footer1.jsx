@@ -1,56 +1,49 @@
 import React, { useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-
 import {
   Home,
   UsersRound,
-  MessageCircle,
-  UserRound,
   Plus,
-  ImagePlus,
-  BriefcaseBusiness,
-  FileText,
-  X,
   Calendar,
-  Images,
-  Bell,
-  ShieldCheck,
+  Images
 } from "lucide-react";
-
 import styles from "./Footer1.module.css";
 
 const BottomNav = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [uploadOpen, setUploadOpen] = React.useState(false);
-
-  /* =========================================================
-     GET CURRENT USER
-  ========================================================= */
-
   const getUser = () => {
     try {
-      const storedUser = localStorage.getItem("user");
+      const sessionUser = sessionStorage.getItem("user");
 
-      if (!storedUser) {
-        return null;
+      if (sessionUser) {
+        return JSON.parse(sessionUser);
       }
 
-      return JSON.parse(storedUser);
+      const localUser = localStorage.getItem("user");
+
+      if (localUser) {
+        return JSON.parse(localUser);
+      }
+
+      return null;
     } catch (error) {
-      console.error("Unable to read user:", error);
+      console.error("Unable to read logged-in user:", error);
       return null;
     }
   };
 
   const user = getUser();
 
-  const role = String(user?.role || "STUDENT").toUpperCase();
-
-  /* =========================================================
-     ROLE BASE PATH
-  ========================================================= */
+  const role = String(
+    user?.role ||
+    user?.userRole ||
+    user?.user_role ||
+    "STUDENT"
+  )
+    .trim()
+    .toUpperCase();
 
   const basePath = useMemo(() => {
     switch (role) {
@@ -66,52 +59,47 @@ const BottomNav = () => {
     }
   }, [role]);
 
-  /* =========================================================
-     ROLE BASED MOBILE NAVIGATION
-  ========================================================= */
-
   const navigation = useMemo(() => {
     switch (role) {
-
-      /* ================= STUDENT ================= */
-
-      case "STUDENT":
+      case "ALUMNI":
         return {
           left: [
             {
               id: "home",
               label: "Home",
               icon: Home,
-              path: "/student",
+              path: "/alumni"
             },
             {
               id: "members",
               label: "Members",
               icon: UsersRound,
-              path: "/student/members",
-            },
+              path: "/alumni/members"
+            }
           ],
+
+          center: {
+            id: "add-post",
+            label: "Add Post",
+            icon: Plus,
+            path: "/alumni/createpost"
+          },
 
           right: [
             {
-              id: "messages",
-              label: "Message",
-              icon: MessageCircle,
-              path: "/student/messages",
+              id: "events",
+              label: "Events",
+              icon: Calendar,
+              path: "/alumni/events"
             },
             {
-              id: "profile",
-              label: "Profile",
-              icon: UserRound,
-              path: "/student/profile",
-            },
-          ],
-
-          showCreate: false,
+              id: "gallery",
+              label: "Gallery",
+              icon: Images,
+              path: "/alumni/gallery"
+            }
+          ]
         };
-
-
-      /* ================= ADMIN ================= */
 
       case "ADMIN":
         return {
@@ -120,38 +108,35 @@ const BottomNav = () => {
               id: "home",
               label: "Home",
               icon: Home,
-              path: "/admin",
+              path: "/admin"
             },
             {
-              id: "approval",
-              label: "Approval",
-              icon: ShieldCheck,
-              path: "/admin/alumni-approval",
-            },
+              id: "members",
+              label: "Members",
+              icon: UsersRound,
+              path: "/admin/members"
+            }
           ],
+
+          center: null,
 
           right: [
             {
-              id: "messages",
-              label: "Message",
-              icon: MessageCircle,
-              path: "/admin/messages",
+              id: "events",
+              label: "Events",
+              icon: Calendar,
+              path: "/admin/events"
             },
             {
-              id: "profile",
-              label: "Profile",
-              icon: UserRound,
-              path: "/admin/profile",
-            },
-          ],
-
-          showCreate: false,
+              id: "gallery",
+              label: "Gallery",
+              icon: Images,
+              path: "/admin/gallery"
+            }
+          ]
         };
 
-
-      /* ================= ALUMNI ================= */
-
-      case "ALUMNI":
+      case "STUDENT":
       default:
         return {
           left: [
@@ -159,40 +144,35 @@ const BottomNav = () => {
               id: "home",
               label: "Home",
               icon: Home,
-              path: "/alumni",
+              path: "/student"
             },
             {
-              id: "members",
-              label: "Members",
+              id: "alumni",
+              label: "Alumni",
               icon: UsersRound,
-              path: "/alumni/members",
-            },
+              path: "/student/members"
+            }
           ],
+
+          center: null,
 
           right: [
             {
-              id: "messages",
-              label: "Message",
-              icon: MessageCircle,
-              path: "/alumni/messages",
+              id: "events",
+              label: "Events",
+              icon: Calendar,
+              path: "/student/events"
             },
             {
-              id: "profile",
-              label: "Profile",
-              icon: UserRound,
-              path: "/alumni/profile",
-            },
-          ],
-
-          showCreate: true,
+              id: "gallery",
+              label: "Gallery",
+              icon: Images,
+              path: "/student/gallery"
+            }
+          ]
         };
     }
   }, [role]);
-
-
-  /* =========================================================
-     CHECK ACTIVE ROUTE
-  ========================================================= */
 
   const isActive = (path) => {
     if (path === basePath) {
@@ -202,247 +182,93 @@ const BottomNav = () => {
     return location.pathname.startsWith(path);
   };
 
-
-  /* =========================================================
-     NAVIGATION
-  ========================================================= */
-
   const handleNavigation = (path) => {
-    setUploadOpen(false);
+    if (!path) return;
     navigate(path);
   };
 
+  const renderNavItem = (item) => {
+    if (!item) return null;
 
-  /* =========================================================
-     CREATE POST
-  ========================================================= */
+    const Icon = item.icon;
+    const active = isActive(item.path);
 
-  const handleCreatePost = () => {
-    setUploadOpen(false);
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className={`${styles.navItem} ${
+          active ? styles.active : ""
+        }`}
+        onClick={() => handleNavigation(item.path)}
+      >
+        <span className={styles.iconWrapper}>
+          <Icon
+            size={21}
+            strokeWidth={active ? 2.3 : 1.8}
+          />
 
-    if (role === "ALUMNI") {
-      navigate("/alumni/createpost");
-    }
+          {active && (
+            <span className={styles.activeDot} />
+          )}
+        </span>
+
+        <span className={styles.label}>
+          {item.label}
+        </span>
+      </button>
+    );
   };
 
+  const CenterIcon = navigation.center?.icon;
 
-  /* =========================================================
-     UPLOAD OPTIONS
-  ========================================================= */
-
-  const handleUploadImage = () => {
-    setUploadOpen(false);
-
-    // If you have a separate gallery/upload route:
-    navigate(`${basePath}/gallery`);
-  };
-
-
-  const handleShareJob = () => {
-    setUploadOpen(false);
-
-    // Example job route
-    navigate(`${basePath}/jobs`);
-  };
-
+  const hasCenter = Boolean(
+    navigation.center && CenterIcon
+  );
 
   return (
     <footer className={styles.footer}>
-
-      {/* =================================================
-          UPLOAD OPTIONS
-      ================================================= */}
-
-      {navigation.showCreate && (
-        <div
-          className={`${styles.uploadMenu} ${
-            uploadOpen ? styles.uploadMenuOpen : ""
-          }`}
-        >
-
-          {/* CREATE POST */}
-
-          <button
-            className={styles.uploadItem}
-            onClick={handleCreatePost}
-          >
-            <span className={styles.uploadIcon}>
-              <FileText size={17} />
-            </span>
-
-            <span>Create Post</span>
-          </button>
-
-
-          {/* UPLOAD IMAGE */}
-
-          <button
-            className={styles.uploadItem}
-            onClick={handleUploadImage}
-          >
-            <span className={styles.uploadIcon}>
-              <ImagePlus size={17} />
-            </span>
-
-            <span>Upload Image</span>
-          </button>
-
-
-          {/* SHARE OPPORTUNITY */}
-
-          <button
-            className={styles.uploadItem}
-            onClick={handleShareJob}
-          >
-            <span className={styles.uploadIcon}>
-              <BriefcaseBusiness size={17} />
-            </span>
-
-            <span>Share Opportunity</span>
-          </button>
-
-        </div>
-      )}
-
-
-      {/* =================================================
-          MAIN NAVIGATION
-      ================================================= */}
-
-      <div className={styles.navigation}>
-
-        {/* =================================================
-            LEFT
-        ================================================= */}
-
-        <div className={styles.navGroup}>
-
-          {navigation.left.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.path);
-
-            return (
-              <button
-                key={item.id}
-                className={`${styles.navItem} ${
-                  active ? styles.active : ""
-                }`}
-                onClick={() => handleNavigation(item.path)}
-              >
-
-                <span className={styles.iconWrapper}>
-
-                  <Icon
-                    size={21}
-                    strokeWidth={active ? 2.3 : 1.8}
-                  />
-
-                  {active && (
-                    <span className={styles.activeDot}></span>
-                  )}
-
-                </span>
-
-                <span className={styles.label}>
-                  {item.label}
-                </span>
-
-              </button>
-            );
-          })}
-
+      <div
+        className={`${styles.navigation} ${
+          hasCenter ? styles.hasCenter : ""
+        }`}
+      >
+        <div className={`${styles.navGroup} ${styles.left}`}>
+          {navigation.left.map(renderNavItem)}
         </div>
 
-
-        {/* =================================================
-            CENTER PLUS
-        ================================================= */}
-
-        <div className={styles.centerAction}>
-
-          {navigation.showCreate ? (
-            <>
-              <button
-                className={`${styles.plusButton} ${
-                  uploadOpen ? styles.plusOpen : ""
-                }`}
-                onClick={() => setUploadOpen((prev) => !prev)}
-                aria-label="Create"
-              >
-
-                <span className={styles.plusInner}>
-
-                  {uploadOpen ? (
-                    <X
-                      size={26}
-                      strokeWidth={2}
-                    />
-                  ) : (
-                    <Plus
-                      size={27}
-                      strokeWidth={2.3}
-                    />
-                  )}
-
-                </span>
-
-              </button>
-
-              <span className={styles.plusLabel}>
-                {uploadOpen ? "Close" : "Create"}
+        {hasCenter && (
+          <div className={styles.centerAction}>
+            <button
+              type="button"
+              className={`${styles.plusButton} ${
+                isActive(navigation.center.path)
+                  ? styles.plusActive
+                  : ""
+              }`}
+              onClick={() =>
+                handleNavigation(navigation.center.path)
+              }
+              aria-label={navigation.center.label}
+            >
+              <span className={styles.plusInner}>
+                <CenterIcon
+                  size={27}
+                  strokeWidth={2.3}
+                />
               </span>
-            </>
-          ) : (
-            <div className={styles.emptyCenter}></div>
-          )}
+            </button>
 
+            <span className={styles.plusLabel}>
+              {navigation.center.label}
+            </span>
+          </div>
+        )}
+
+        <div className={`${styles.navGroup} ${styles.right}`}>
+          {navigation.right.map(renderNavItem)}
         </div>
-
-
-        {/* =================================================
-            RIGHT
-        ================================================= */}
-
-        <div className={styles.navGroup}>
-
-          {navigation.right.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.path);
-
-            return (
-              <button
-                key={item.id}
-                className={`${styles.navItem} ${
-                  active ? styles.active : ""
-                }`}
-                onClick={() => handleNavigation(item.path)}
-              >
-
-                <span className={styles.iconWrapper}>
-
-                  <Icon
-                    size={21}
-                    strokeWidth={active ? 2.3 : 1.8}
-                  />
-
-                  {active && (
-                    <span className={styles.activeDot}></span>
-                  )}
-
-                </span>
-
-                <span className={styles.label}>
-                  {item.label}
-                </span>
-
-              </button>
-            );
-          })}
-
-        </div>
-
       </div>
-
     </footer>
   );
 };

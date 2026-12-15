@@ -6,7 +6,7 @@ import Register from "../pages/auth/Register"
 import AlumniJobFeed from "../pages/posts/PostDetails";
 import UploadPost from "../pages/posts/uploadpost";
 import FeedbackForm from "../pages/feedback/FeedbackForm";
-
+import Profile from "../pages/common/Profile"
 
 import AlumniApproval from "../pages/admin/AlumniApproval";
 import PostApproval from "../pages/admin/PostApproval";
@@ -31,8 +31,8 @@ function AppRoute() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/feedback" element={<FeedbackForm />} /> 
-            <Route path="/events" element={<Events />} />
-            <Route path="/events/:id" element={<EventDetails />} />
+            
+      
 
             <Route path="/student" element={<StudentLayout />}>
                 <Route index element={<AlumniJobFeed />} />
@@ -40,6 +40,7 @@ function AppRoute() {
                 <Route path="gallery" element={<Gallery />}/>
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
+                <Route path="profile" element={<Profile/>}/>
             </Route >
 
             <Route path="/admin" element={<AdminLayout />}>
@@ -50,6 +51,7 @@ function AppRoute() {
                 <Route path="post-approval" element={<PostApproval />} />
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
+                <Route path="profile" element={<Profile/>}/>
             </Route>
 
             <Route path="/alumni" element={<AlumniLayout/>}>
@@ -60,6 +62,7 @@ function AppRoute() {
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="mentor" element={<Mentorship />} />
+                <Route path="profile" element={<Profile/>}/>
                 
             </Route>
             

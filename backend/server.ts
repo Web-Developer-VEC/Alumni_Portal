@@ -19,7 +19,26 @@ app.use(
   })
 );
 app.use(express.json());
+app.use((req, res, next) => {
+  const startTime = Date.now();
 
+  res.on('finish', async () => {
+    const hitData = {
+      timestamp: new Date().toISOString(),
+      ip: req.ip,
+      method: req.method,
+      endpoint: req.originalUrl,
+      statusCode: res.statusCode,
+      responseTimeMs: Date.now() - startTime,
+      userAgent: req.get('User-Agent') || 'unknown'
+    };
+
+    // Replace this with your database insert (e.g., await HitLog.create(hitData))
+    console.log('API Hit:', JSON.stringify(hitData));
+  });
+
+  next();
+});
 app.use(
   session({
     secret: process.env.SESSION_SECRET || "alumni_portal_secret_key",
