@@ -23,9 +23,7 @@ import {
   Calendar,
 
   ShieldCheck,
-
-  Settings,
-
+  
   LogOut,
 
   X,
@@ -1807,44 +1805,6 @@ const Navbar = () => {
                   <span>
 
                     View Profile
-
-                  </span>
-
-
-
-                </button>
-
-
-
-                {/* SETTINGS */}
-
-
-
-                <button
-
-                  type="button"
-
-                  onClick={
-
-                    handleSettings
-
-                  }
-
-                >
-
-
-
-                  <Settings
-
-                    size={17}
-
-                  />
-
-
-
-                  <span>
-
-                    Settings
 
                   </span>
 

@@ -19,26 +19,72 @@ app.use(
   })
 );
 app.use(express.json());
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// API REQUEST & RESPONSE LOGGER
 app.use((req, res, next) => {
   const startTime = Date.now();
+  let responseBody = null;
 
-  res.on('finish', async () => {
+  // Capture JSON response
+  const originalJson = res.json;
+
+  res.json = function (body) {
+    responseBody = body;
+    return originalJson.call(this, body);
+  };
+
+  // Capture send response
+  const originalSend = res.send;
+
+  res.send = function (body) {
+    if (responseBody === null) {
+      responseBody = body;
+    }
+
+    return originalSend.call(this, body);
+  };
+
+  res.on("finish", () => {
     const hitData = {
       timestamp: new Date().toISOString(),
       ip: req.ip,
       method: req.method,
       endpoint: req.originalUrl,
-      statusCode: res.statusCode,
+
+      request: {
+        headers: {
+          "content-type": req.get("content-type"),
+          "user-agent": req.get("user-agent")
+        },
+        params: req.params,
+        query: req.query,
+        body: req.body
+      },
+
+      response: {
+        statusCode: res.statusCode,
+        body: responseBody
+      },
+
       responseTimeMs: Date.now() - startTime,
-      userAgent: req.get('User-Agent') || 'unknown'
+      userAgent: req.get("User-Agent") || "unknown"
     };
 
-    // Replace this with your database insert (e.g., await HitLog.create(hitData))
-    console.log('API Hit:', JSON.stringify(hitData));
+    console.log("\n========== API HIT ==========");
+    console.log(JSON.stringify(hitData, null, 2));
+    console.log("=============================\n");
   });
 
   next();
 });
+
+// API ROUTES BELOW
+// app.use("/api/profile", profileRoutes);
+// app.use("/api/auth", authRoutes);
+
 app.use(
   session({
     secret: process.env.SESSION_SECRET || "alumni_portal_secret_key",

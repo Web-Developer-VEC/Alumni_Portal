@@ -1087,7 +1087,7 @@ const handleSubmit = async (e) => {
               <div className={styles.titleLeft}>
                 <div className={styles.headerIconBox}><NotebookPen size={22} /></div>
                 <div>
-                  <h2 className={styles.headerTitle}>Create Post</h2>
+                  <h2 className={styles.headerTitle}>Add Post</h2>
                   <p className={styles.headerSubtitle}>Share job opportunities, events, updates and more with the alumni community.</p>
                 </div>
               </div>
