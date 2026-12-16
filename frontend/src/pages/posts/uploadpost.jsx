@@ -39,9 +39,6 @@ import styles from "./uploadpost.module.css";
 import { getUser } from "../../api/session";
 
 const user = getUser();
-if(!user){
-  alert("Please login to create a post.");
-}
 console.log("User:", user);
 
 

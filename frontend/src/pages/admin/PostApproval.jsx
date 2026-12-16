@@ -1,23 +1,58 @@
-
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
     ArrowRight,
     CalendarCheck,
     Check,
+    ChevronLeft,
     ChevronRight,
-    Code2,
-    Eye,
+    FileText,
     Flag,
-    Heart,
+    Loader2,
     MapPin,
-    MessageCircle,
     School,
     UserRoundCheck,
     WalletCards,
     X,
 } from "lucide-react";
+import { toast } from "react-toastify";
 import styles from "./PostApproval.module.css";
+import postStyles from "../posts/post.module.css";
 import api from "../../api/api";
+
+const FILE_BASE = (api.defaults.baseURL || "").replace(/\/api\/?$/, "");
+
+const absUrl = (u) => {
+    if (!u) return null;
+    const clean = String(u).replace(/\\/g, "/");
+    if (/^https?:\/\//i.test(clean)) return clean;
+    return encodeURI(`${FILE_BASE}/${clean.replace(/^\/+/, "")}`);
+};
+
+const isPdfUrl = (u) => /\.pdf(\?.*)?$/i.test(u || "");
+
+const formatDate = (d) => {
+    if (!d) return null;
+    const date = new Date(d);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+    });
+};
+
+const timeAgo = (ts) => {
+    if (!ts) return "";
+    const mins = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
+    if (mins < 1) return "Just now";
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.round(hrs / 24);
+    if (days < 30) return `${days}d ago`;
+    return formatDate(ts) || "";
+};
 
 const initials = (name = "") =>
     name
@@ -28,118 +63,107 @@ const initials = (name = "") =>
         .join("")
         .toUpperCase();
 
-const formatCount = (count = 0) => {
-    if (count >= 1000) {
-        return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1).replace(".0", "")}k`;
+const detectStandardRatioClass = (width, height) => {
+    if (!width || !height) return "heroRatio16x9";
+    const r = width / height;
+    if (r >= 1.63) return "heroRatio16x9";
+    if (r >= 1.25) return "heroRatio3x2";
+    if (r >= 0.9) return "heroRatio1x1";
+    return "heroRatio4x5";
+};
+
+const mapPendingPost = (post) => {
+    const files = (post.fileUrls || []).map(absUrl).filter(Boolean);
+    const pdf = files.find(isPdfUrl);
+    const images = files.filter((f) => !isPdfUrl(f));
+    const singleFallback = absUrl(post.image);
+    if (images.length === 0 && singleFallback) {
+        images.push(singleFallback);
     }
 
-    return String(count);
+    const author = post.author && typeof post.author === "object" ? post.author : {};
+    const alumniObj = post.alumni && typeof post.alumni === "object" ? post.alumni : {};
+
+    return {
+        ...post,
+        id: post._id || post.id,
+        role: post.role || post.title || "Opportunity",
+        company: post.company || post.title || "",
+        description: post.content || post.description || "",
+        deadline: formatDate(post.deadline) || post.deadline || "",
+        postedAgo: post.postedAgo || timeAgo(post.createdAt),
+        images,
+        pdf: pdf ? { url: pdf, title: `${post.role || post.title || "Document"}` } : null,
+        alumni: {
+            ...alumniObj,
+            ...author,
+            name:
+                author.name ||
+                author.fullName ||
+                author.displayName ||
+                author.username ||
+                alumniObj.name ||
+                "Unknown Alumni",
+            avatar: absUrl(
+                author.photo ||
+                    author.avatar ||
+                    author.profilePic ||
+                    author.profileImage ||
+                    alumniObj.avatar
+            ),
+            batch:
+                author.batch ||
+                alumniObj.batch ||
+                post.batch ||
+                (author.graduationYear
+                    ? `Batch '${String(author.graduationYear).slice(-2)}`
+                    : ""),
+            designation:
+                author.designation ||
+                author.role ||
+                alumniObj.designation ||
+                post.designation ||
+                "Alumni",
+            verified:
+                author.verified ?? alumniObj.verified ?? post.verified ?? true,
+        },
+    };
 };
 
 const PostApproval = () => {
     const [posts, setPosts] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [popup, setPopup] = useState({
         type: null,
         post: null,
     });
     const [rejectionReason, setRejectionReason] = useState("");
+    const [actionLoading, setActionLoading] = useState(false);
 
     // ============================================================
-    // FETCH PENDING POSTS
+    // FETCH PENDING POSTS (reusing existing /hod/posts/pending API)
     // ============================================================
-
     const fetchPendingPosts = async () => {
         try {
+            setLoading(true);
             const response = await api.get("/hod/posts/pending");
 
             if (!response.data?.success) {
                 throw new Error(
-                    response.data?.message ||
-                        "Failed to fetch pending posts"
+                    response.data?.message || "Failed to fetch pending posts"
                 );
             }
 
-            /*
-             * Backend returns:
-             *
-             * {
-             *   _id,
-             *   author: {
-             *      name,
-             *      email,
-             *      photo,
-             *      displayName
-             *   },
-             *   ...
-             * }
-             *
-             * The existing UI expects:
-             *
-             * alumni: {
-             *    name,
-             *    avatar,
-             *    ...
-             * }
-             *
-             * So we only transform the API data here.
-             * UI is untouched.
-             */
-
-            const formattedPosts = (response.data.posts || []).map(
-                (post) => ({
-                    ...post,
-
-                    // Keep MongoDB ID separately for API operations
-                    id: post._id,
-
-                    // Adapt backend author to existing UI structure
-                    alumni: {
-                        ...(post.alumni || {}),
-                        ...(post.author || {}),
-
-                        name:
-                            post.author?.name ||
-                            post.author?.displayName ||
-                            post.alumni?.name ||
-                            "Unknown Alumni",
-
-                        avatar:
-                            post.author?.photo ||
-                            post.alumni?.avatar ||
-                            null,
-
-                        batch:
-                            post.author?.batch ||
-                            post.alumni?.batch ||
-                            post.batch ||
-                            "",
-
-                        designation:
-                            post.author?.designation ||
-                            post.alumni?.designation ||
-                            post.designation ||
-                            "",
-
-                        verified:
-                            post.author?.verified ??
-                            post.alumni?.verified ??
-                            post.verified ??
-                            false,
-                    },
-                })
-            );
-
+            const formattedPosts = (response.data.posts || []).map(mapPendingPost);
             setPosts(formattedPosts);
         } catch (error) {
-            console.error(
-                "Failed to fetch pending posts:",
-                error
+            console.error("Failed to fetch pending posts:", error);
+            toast.error(
+                error?.response?.data?.message ||
+                    "Failed to fetch pending posts."
             );
-
-            console.error(
-                "Backend response:",
-                error.response?.data
-            );
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -147,122 +171,87 @@ const PostApproval = () => {
         fetchPendingPosts();
     }, []);
 
-    // ============================================================
-    // OPEN APPROVE POPUP
-    // ============================================================
-
     const openApprove = (post) => {
-        setPopup({
-            type: "approve",
-            post,
-        });
+        setPopup({ type: "approve", post });
     };
-
-    // ============================================================
-    // OPEN REJECT POPUP
-    // ============================================================
 
     const openReject = (post) => {
         setRejectionReason("");
-        setPopup({
-            type: "reject",
-            post,
-        });
+        setPopup({ type: "reject", post });
     };
 
-    // ============================================================
-    // CLOSE POPUP
-    // ============================================================
-
     const closePopup = () => {
-        setPopup({
-            type: null,
-            post: null,
-        });
-
+        if (actionLoading) return;
+        setPopup({ type: null, post: null });
         setRejectionReason("");
     };
 
     // ============================================================
-    // APPROVE POST
+    // APPROVE POST (reusing existing /hod/posts/approve/:id API)
     // ============================================================
-
     const approvePost = async () => {
-        if (!popup.post) return;
+        if (!popup.post || actionLoading) return;
 
         try {
+            setActionLoading(true);
             const postId = popup.post._id || popup.post.id;
-
-            const response = await api.patch(
-                `/hod/posts/approve/${postId}`
-            );
+            const response = await api.patch(`/hod/posts/approve/${postId}`);
 
             if (!response.data?.success) {
                 throw new Error(
-                    response.data?.message ||
-                        "Failed to approve post"
+                    response.data?.message || "Failed to approve post"
                 );
             }
 
-            // Remove from existing UI after successful backend action
             setPosts((current) =>
-                current.filter(
-                    (post) =>
-                        (post._id || post.id) !== postId
-                )
+                current.filter((post) => (post._id || post.id) !== postId)
             );
-
-            closePopup();
+            toast.success(
+                response.data?.message || "Post approved and published!"
+            );
+            setPopup({ type: null, post: null });
         } catch (error) {
             console.error("Approve post error:", error);
-
-            console.error(
-                "Backend response:",
-                error.response?.data
+            toast.error(
+                error?.response?.data?.message || "Failed to approve post."
             );
+        } finally {
+            setActionLoading(false);
         }
     };
 
     // ============================================================
-    // REJECT POST
+    // REJECT POST (reusing existing /hod/posts/reject/:id API)
     // ============================================================
-
     const rejectPost = async () => {
-        if (!popup.post || !rejectionReason.trim()) return;
+        if (!popup.post || !rejectionReason.trim() || actionLoading) return;
 
         try {
+            setActionLoading(true);
             const postId = popup.post._id || popup.post.id;
-
-            const response = await api.patch(
-                `/hod/posts/reject/${postId}`,
-                {
-                    reason: rejectionReason.trim(),
-                }
-            );
+            const response = await api.patch(`/hod/posts/reject/${postId}`, {
+                reason: rejectionReason.trim(),
+            });
 
             if (!response.data?.success) {
                 throw new Error(
-                    response.data?.message ||
-                        "Failed to reject post"
+                    response.data?.message || "Failed to reject post"
                 );
             }
 
-            // Remove from existing UI after successful backend action
             setPosts((current) =>
-                current.filter(
-                    (post) =>
-                        (post._id || post.id) !== postId
-                )
+                current.filter((post) => (post._id || post.id) !== postId)
             );
-
-            closePopup();
+            toast.success(response.data?.message || "Post rejected.");
+            setPopup({ type: null, post: null });
+            setRejectionReason("");
         } catch (error) {
             console.error("Reject post error:", error);
-
-            console.error(
-                "Backend response:",
-                error.response?.data
+            toast.error(
+                error?.response?.data?.message || "Failed to reject post."
             );
+        } finally {
+            setActionLoading(false);
         }
     };
 
@@ -274,22 +263,25 @@ const PostApproval = () => {
                         <Flag size={15} />
                         Admin Moderation
                     </div>
-
                     <h1>Post Approval</h1>
-
                     <p>
-                        Review the original alumni post before it is published
-                        to the portal.
+                        Review each pending post exactly as it will appear on
+                        the Alumni Portal home feed.
                     </p>
                 </div>
 
                 <div className={styles["pending-count"]}>
-                    <span>{posts.length}</span>
+                    <span>{loading ? "..." : posts.length}</span>
                     <small>Pending Posts</small>
                 </div>
             </div>
 
-            {posts.length === 0 ? (
+            {loading ? (
+                <div className={styles["empty-state"]}>
+                    <Loader2 size={32} className={styles["spinner"]} />
+                    <h2>Loading pending posts...</h2>
+                </div>
+            ) : posts.length === 0 ? (
                 <div className={styles["empty-state"]}>
                     <div className={styles["empty-icon"]}>
                         <Check size={30} />
@@ -300,16 +292,13 @@ const PostApproval = () => {
             ) : (
                 <div className={styles["approval-list"]}>
                     {posts.map((post) => (
-                        <section
+                        <AdminHomeStylePostCard
                             key={post.id}
-                            className={styles["approval-item"]}
-                        >
-                            <AdminPostCard
-                                post={post}
-                                onApprove={openApprove}
-                                onReject={openReject}
-                            />
-                        </section>
+                            post={post}
+                            onApprove={openApprove}
+                            onReject={openReject}
+                            disabled={actionLoading}
+                        />
                     ))}
                 </div>
             )}
@@ -339,14 +328,14 @@ const PostApproval = () => {
 
                         <h2>
                             {popup.type === "approve"
-                                ? "Approve this post?"
+                                ? "Approve & Publish this post?"
                                 : "Reject this post?"}
                         </h2>
 
                         <p>
                             {popup.type === "approve"
-                                ? "The post will be published and become visible on the alumni portal."
-                                : "The post will not be published. Please provide a reason for rejecting it."}
+                                ? "This post will be published immediately and become visible on the Alumni Portal home feed."
+                                : "This post will not be published. Please enter a reason for rejecting it."}
                         </p>
 
                         <strong className={styles["popup-title"]}>
@@ -362,6 +351,7 @@ const PostApproval = () => {
                                 placeholder="Enter rejection reason..."
                                 rows={4}
                                 className={styles["rejection-textarea"]}
+                                disabled={actionLoading}
                             />
                         )}
 
@@ -370,6 +360,7 @@ const PostApproval = () => {
                                 type="button"
                                 className={styles["popup-cancel"]}
                                 onClick={closePopup}
+                                disabled={actionLoading}
                             >
                                 Cancel
                             </button>
@@ -379,19 +370,40 @@ const PostApproval = () => {
                                     type="button"
                                     className={styles["popup-approve"]}
                                     onClick={approvePost}
+                                    disabled={actionLoading}
                                 >
-                                    <Check size={16} />
-                                    Approve &amp; Publish
+                                    {actionLoading ? (
+                                        <Loader2
+                                            size={16}
+                                            className={styles["spinner-inline"]}
+                                        />
+                                    ) : (
+                                        <Check size={16} />
+                                    )}
+                                    {actionLoading
+                                        ? "Publishing..."
+                                        : "Approve & Publish"}
                                 </button>
                             ) : (
                                 <button
                                     type="button"
                                     className={styles["popup-reject"]}
-                                    disabled={!rejectionReason.trim()}
+                                    disabled={
+                                        !rejectionReason.trim() || actionLoading
+                                    }
                                     onClick={rejectPost}
                                 >
-                                    <X size={16} />
-                                    Reject Post
+                                    {actionLoading ? (
+                                        <Loader2
+                                            size={16}
+                                            className={styles["spinner-inline"]}
+                                        />
+                                    ) : (
+                                        <X size={16} />
+                                    )}
+                                    {actionLoading
+                                        ? "Rejecting..."
+                                        : "Confirm Reject"}
                                 </button>
                             )}
                         </div>
@@ -402,49 +414,72 @@ const PostApproval = () => {
     );
 };
 
-const AdminPostCard = ({ post, onApprove, onReject }) => {
+/* ==========================================================================
+   Home-Page-Identical Post Card with Admin Approval Action Footer
+   (Reuses post.module.css classes from the Home Page)
+   ========================================================================== */
+const AdminHomeStylePostCard = ({ post, onApprove, onReject, disabled }) => {
+    const [imgIndex, setImgIndex] = useState(0);
+    const [ratioClass, setRatioClass] = useState("heroRatio16x9");
+    const [lightboxOpen, setLightboxOpen] = useState(false);
+
+    useEffect(() => {
+        setRatioClass("heroRatio16x9");
+    }, [imgIndex]);
+
+    const images = post.images || [];
+    const hasMultiple = images.length > 1;
+    const currentImage = images[imgIndex] || null;
+    const goImage = (delta) =>
+        setImgIndex((i) => (i + delta + images.length) % images.length);
+
     return (
-        <article className={styles["job-card"]}>
-            <div className={styles["card-header"]}>
-                <div className={styles["card-header-left"]}>
-                    <div className={styles["avatar-wrap"]}>
+        <article className={postStyles.jobCard}>
+            {/* Header (matches Home Page JobCard) */}
+            <div className={postStyles.cardHeader}>
+                <div className={postStyles.cardHeaderLeft}>
+                    <div className={postStyles.avatarWrap}>
                         {post.alumni.avatar ? (
                             <img
                                 src={post.alumni.avatar}
                                 alt={post.alumni.name}
-                                className={styles["avatar-img"]}
+                                className={postStyles.avatarImg}
                             />
                         ) : (
-                            <div className={styles["avatar-fallback"]}>
+                            <div className={postStyles.avatarFallback}>
                                 {initials(post.alumni.name)}
                             </div>
                         )}
-
                         {post.alumni.verified && (
-                            <span className={styles["verified-badge"]}>
-                                <UserRoundCheck size={12} />
+                            <span
+                                title="Verified Alumni"
+                                className={postStyles.verifiedBadge}
+                            >
+                                <UserRoundCheck size={11} />
                             </span>
                         )}
                     </div>
 
-                    <div className={styles["alumni-info"]}>
-                        <div className={styles["alumni-name-row"]}>
-                            <span className={styles["alumni-name"]}>
+                    <div className={postStyles.alumniInfo}>
+                        <div className={postStyles.alumniNameRow}>
+                            <h3 className={postStyles.alumniName}>
                                 {post.alumni.name}
-                            </span>
-
-                            <span className={styles["batch-tag"]}>
-                                {post.alumni.batch}
-                            </span>
-
-                            <span className={styles["posted-ago"]}>
-                                · {post.postedAgo}
-                            </span>
+                            </h3>
+                            {post.alumni.batch && (
+                                <span className={postStyles.batchTag}>
+                                    {post.alumni.batch}
+                                </span>
+                            )}
+                            {post.postedAgo && (
+                                <span className={postStyles.postedAgo}>
+                                    · {post.postedAgo}
+                                </span>
+                            )}
                         </div>
-
-                        <span className={styles["designation-text"]}>
-                            {post.alumni.designation} at {post.company}
-                        </span>
+                        <p className={postStyles.designationText}>
+                            {post.alumni.designation}
+                            {post.company ? ` at ${post.company}` : ""}
+                        </p>
                     </div>
                 </div>
 
@@ -454,129 +489,223 @@ const AdminPostCard = ({ post, onApprove, onReject }) => {
                 </div>
             </div>
 
-            <div className={styles["hero-banner"]}>
-                {post.image ? (
-                    <img
-                        src={post.image}
-                        alt={`${post.company} workplace`}
-                        className={styles["hero-img"]}
-                    />
-                ) : (
-                    <div className={styles["hero-gradient"]}>
-                        <div>
-                            <span>
-                                {post.type
-                                    ? `${post.type} Program`
-                                    : "Opportunity"}
-                            </span>
-                            <h2>{post.role}</h2>
+            {/* Media / Hero Banner (matches Home Page fixed white container) */}
+            {post.pdf ? (
+                <div className={postStyles.pdfWrap}>
+                    <div className={postStyles.pdfBar}>
+                        <FileText size={16} />
+                        <span className={postStyles.pdfTitle}>
+                            {post.pdf.title}
+                        </span>
+                        <a
+                            href={post.pdf.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={postStyles.pdfOpenLink}
+                        >
+                            Open PDF
+                        </a>
+                    </div>
+                </div>
+            ) : (
+                <div
+                    className={`${postStyles.heroBanner} ${
+                        currentImage ? postStyles[ratioClass] : ""
+                    }`}
+                >
+                    {currentImage ? (
+                        <img
+                            src={currentImage}
+                            alt={`${post.company || post.role} attachment`}
+                            className={postStyles.heroImg}
+                            onLoad={(e) =>
+                                setRatioClass(
+                                    detectStandardRatioClass(
+                                        e.currentTarget.naturalWidth,
+                                        e.currentTarget.naturalHeight
+                                    )
+                                )
+                            }
+                            onClick={() => setLightboxOpen(true)}
+                        />
+                    ) : (
+                        <div className={postStyles.heroGradientBg}>
+                            <div className={postStyles.heroGradientTextWrap}>
+                                <span className={postStyles.heroTypeLabel}>
+                                    {post.type
+                                        ? `${post.type} Program`
+                                        : "Opportunity"}
+                                </span>
+                                <h2 className={postStyles.heroRoleTitle}>
+                                    {post.role}
+                                </h2>
+                            </div>
+                            <div className={postStyles.heroMonogram}>
+                                {initials(post.company || post.role)}
+                            </div>
                         </div>
+                    )}
 
-                        <div className={styles["hero-monogram"]}>
-                            {initials(post.company)}
+                    <div className={postStyles.heroOverlay} />
+
+                    {hasMultiple && (
+                        <>
+                            <span className={postStyles.imgCount}>
+                                {imgIndex + 1} / {images.length}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => goImage(-1)}
+                                aria-label="Previous image"
+                                className={`${postStyles.imgNavBtn} ${postStyles.imgNavPrev}`}
+                            >
+                                <ChevronLeft size={18} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => goImage(1)}
+                                aria-label="Next image"
+                                className={`${postStyles.imgNavBtn} ${postStyles.imgNavNext}`}
+                            >
+                                <ChevronRight size={18} />
+                            </button>
+                            <div className={postStyles.imgDots}>
+                                {images.map((_, i) => (
+                                    <button
+                                        key={i}
+                                        type="button"
+                                        aria-label={`Image ${i + 1}`}
+                                        onClick={() => setImgIndex(i)}
+                                        className={`${postStyles.imgDot} ${
+                                            i === imgIndex
+                                                ? postStyles.imgDotActive
+                                                : ""
+                                        }`}
+                                    />
+                                ))}
+                            </div>
+                        </>
+                    )}
+
+                    <div className={postStyles.heroBadges}>
+                        {post.type && (
+                            <span className={postStyles.badge}>
+                                {post.type}
+                            </span>
+                        )}
+                        {post.freshers && (
+                            <span
+                                className={`${postStyles.badge} ${postStyles.badgeFreshers}`}
+                            >
+                                Freshers Welcome
+                            </span>
+                        )}
+                        {post.referralAvailable && (
+                            <span
+                                className={`${postStyles.badge} ${postStyles.badgeReferral}`}
+                            >
+                                Referral Available
+                            </span>
+                        )}
+                    </div>
+
+                    <div className={postStyles.heroBottomBar}>
+                        <div className={postStyles.heroBottomLeft}>
+                            {post.company && (
+                                <p className={postStyles.heroCompanyLabel}>
+                                    {post.company}
+                                </p>
+                            )}
+                            <h2 className={postStyles.heroRoleHeading}>
+                                {post.role}
+                            </h2>
                         </div>
+                        {post.directReferral && (
+                            <div className={postStyles.heroReferralPill}>
+                                <UserRoundCheck
+                                    size={14}
+                                    className={postStyles.heroReferralIcon}
+                                />
+                                <span>{post.directReferral}</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Body (matches Home Page JobCard) */}
+            <div className={postStyles.cardBody}>
+                {post.pledge && (
+                    <div className={postStyles.pledgeBox}>
+                        <UserRoundCheck
+                            size={16}
+                            className={postStyles.pledgeIcon}
+                        />
+                        <span>{post.pledge}</span>
                     </div>
                 )}
 
-                <div className={styles["hero-overlay"]} />
-
-                <div className={styles["hero-badges"]}>
-                    {post.type && (
-                        <span className={styles["badge"]}>
-                            {post.type}
-                        </span>
-                    )}
-
-                    {post.freshers && (
-                        <span
-                            className={`${styles["badge"]} ${styles["badge-freshers"]}`}
-                        >
-                            Freshers Welcome
-                        </span>
-                    )}
-
-                    {post.referralAvailable && (
-                        <span
-                            className={`${styles["badge"]} ${styles["badge-referral"]}`}
-                        >
-                            Referral Available
-                        </span>
-                    )}
-                </div>
-
-                <div className={styles["hero-bottom-bar"]}>
-                    <div>
-                        <div className={styles["hero-company-label"]}>
-                            {post.company}
-                        </div>
-                        <h2>{post.role}</h2>
-                    </div>
-
-                    {post.directReferral && (
-                        <div className={styles["referral-pill"]}>
-                            <UserRoundCheck size={14} />
-                            {post.directReferral}
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            <div className={styles["card-body"]}>
                 {post.description && (
-                    <p className={styles["description-text"]}>
+                    <p className={postStyles.descriptionText}>
                         {post.description}
                     </p>
                 )}
 
                 {post.tags?.length > 0 && (
-                    <div className={styles["tags-row"]}>
+                    <div className={postStyles.tagsRow}>
                         {post.tags.map((tag) => (
-                            <span key={tag}>#{tag}</span>
+                            <span key={tag} className={postStyles.tagItem}>
+                                #{tag}
+                            </span>
                         ))}
                     </div>
                 )}
 
-                <div className={styles["meta-grid"]}>
-                    <MetaPill
-                        icon={<WalletCards />}
-                        label={
-                            post.type === "Internship"
-                                ? "Stipend"
-                                : "Package"
-                        }
-                        value={post.package}
-                    />
-
-                    <MetaPill
-                        icon={<MapPin />}
-                        label="Location"
-                        value={post.location}
-                    />
-
-                    <MetaPill
-                        icon={<CalendarCheck />}
-                        label="Deadline"
-                        value={post.deadline}
-                    />
-
-                    <MetaPill
-                        icon={<School />}
-                        label="Eligibility"
-                        value={post.eligibility}
-                    />
-                </div>
+                {(post.package ||
+                    post.location ||
+                    post.deadline ||
+                    post.eligibility) && (
+                    <div className={postStyles.metaGrid}>
+                        {post.package && (
+                            <MetaPill
+                                icon={<WalletCards size={18} />}
+                                label={
+                                    post.type === "Internship"
+                                        ? "Stipend"
+                                        : "Package"
+                                }
+                                value={post.package}
+                            />
+                        )}
+                        {post.location && (
+                            <MetaPill
+                                icon={<MapPin size={18} />}
+                                label="Location"
+                                value={post.location}
+                            />
+                        )}
+                        {post.deadline && (
+                            <MetaPill
+                                icon={<CalendarCheck size={18} />}
+                                label="Deadline"
+                                value={post.deadline}
+                            />
+                        )}
+                        {post.eligibility && (
+                            <MetaPill
+                                icon={<School size={18} />}
+                                label="Eligibility"
+                                value={post.eligibility}
+                            />
+                        )}
+                    </div>
+                )}
 
                 {post.skills?.length > 0 && (
-                    <div className={styles["skills-row"]}>
-                        <span className={styles["skills-label"]}>
-                            Skills:
-                        </span>
-
+                    <div className={postStyles.skillsRow}>
+                        <span className={postStyles.skillsLabel}>Skills:</span>
                         {post.skills.map((skill) => (
-                            <span
-                                key={skill}
-                                className={styles["skill-chip"]}
-                            >
+                            <span key={skill} className={postStyles.skillChip}>
                                 {skill}
                             </span>
                         ))}
@@ -584,69 +713,96 @@ const AdminPostCard = ({ post, onApprove, onReject }) => {
                 )}
 
                 {post.applyLink && (
-                    <div className={styles["cta-wrap"]}>
+                    <div className={postStyles.ctaWrap}>
                         <a
                             href={post.applyLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={styles["cta-btn"]}
+                            className={postStyles.ctaBtn}
                         >
-                            <span>View Original Application Link</span>
-                            <ArrowRight className={styles["cta-icon"]} />
+                            <span>
+                                {post.applyLabel ||
+                                    "View Original Application Link"}
+                            </span>
+                            <ArrowRight
+                                size={18}
+                                className={postStyles.ctaIcon}
+                            />
                         </a>
                     </div>
                 )}
             </div>
 
-            {/* ---------- Admin moderation controls ---------- */}
-            <div className={styles["moderation-bar"]}>
-                <div className={styles["moderation-info"]}>
-                    <span className={styles["moderation-dot"]} />
-                    <div>
-                        <strong>Waiting for approval</strong>
-                        <span>
-                            Review this post before publishing it to the portal.
-                        </span>
-                    </div>
-                </div>
+            {/* Admin Action Footer (Replaces Like / Comment / Share) */}
+            <div className={styles["admin-action-footer"]}>
+                <button
+                    type="button"
+                    className={styles["reject-button"]}
+                    onClick={() => onReject(post)}
+                    disabled={disabled}
+                >
+                    <X size={17} />
+                    <span>Reject</span>
+                </button>
 
-                <div className={styles["moderation-actions"]}>
-                    <button
-                        type="button"
-                        className={styles["reject-button"]}
-                        onClick={() => onReject(post)}
-                    >
-                        <X size={17} />
-                        Reject Post
-                    </button>
-
-                    <button
-                        type="button"
-                        className={styles["approve-button"]}
-                        onClick={() => onApprove(post)}
-                    >
-                        <Check size={17} />
-                        Approve &amp; Publish
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    className={styles["approve-button"]}
+                    onClick={() => onApprove(post)}
+                    disabled={disabled}
+                >
+                    <Check size={17} />
+                    <span>Approve &amp; Publish</span>
+                </button>
             </div>
+
+            {lightboxOpen &&
+                currentImage &&
+                createPortal(
+                    <div
+                        className={postStyles.imgLightbox}
+                        onClick={() => setLightboxOpen(false)}
+                        role="dialog"
+                        aria-modal="true"
+                    >
+                        <div className={postStyles.imgLightboxBar}>
+                            <span className={postStyles.imgLightboxCount}>
+                                {hasMultiple
+                                    ? `${imgIndex + 1} / ${images.length}`
+                                    : post.company || post.role}
+                            </span>
+                            <button
+                                type="button"
+                                className={postStyles.imgLightboxClose}
+                                onClick={() => setLightboxOpen(false)}
+                                aria-label="Close"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <div className={postStyles.imgLightboxStage}>
+                            <img
+                                src={currentImage}
+                                alt={post.role}
+                                className={postStyles.imgLightboxImg}
+                                onClick={(e) => e.stopPropagation()}
+                            />
+                        </div>
+                    </div>,
+                    document.body
+                )}
         </article>
     );
 };
 
-const MetaPill = ({ icon, label, value }) => {
-    if (!value) return null;
-
-    return (
-        <div className={styles["meta-pill"]}>
-            <span className={styles["meta-pill-icon"]}>{icon}</span>
-
-            <div className={styles["meta-pill-text"]}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-            </div>
+const MetaPill = ({ icon, label, value }) => (
+    <div className={postStyles.metaPill}>
+        <span className={postStyles.metaPillIcon}>{icon}</span>
+        <div className={postStyles.metaPillTextWrap}>
+            <span className={postStyles.metaPillLabel}>{label}</span>
+            <span className={postStyles.metaPillValue}>{value}</span>
         </div>
-    );
-};
+    </div>
+);
 
 export default PostApproval;
