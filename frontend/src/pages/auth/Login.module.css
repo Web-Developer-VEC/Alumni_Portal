@@ -21,18 +21,18 @@ body {
 ========================================================= */
 
 .login-page {
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
     width: 100%;
 
     position: relative;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
 
     background: #ffffff;
 
     color: #161616;
 
-    padding: 45px 55px;
+    padding: 12px 36px;
 
     display: flex;
     align-items: center;
@@ -91,7 +91,7 @@ body {
     width: 100%;
     max-width: 1600px;
 
-    min-height: 790px;
+    min-height: auto;
 
     display: grid;
 
@@ -217,12 +217,12 @@ body {
 
     gap: 14px;
 
-    margin-bottom: 34px;
+    margin-bottom: 20px;
 }
 
 .brand-symbol {
-    width: 58px;
-    height: 58px;
+    width: 54px;
+    height: 54px;
 
     border-radius: 50%;
 
@@ -302,13 +302,13 @@ body {
 ========================================================= */
 
 .alumni-heading h1 {
-    font-size: clamp(50px, 5vw, 74px);
+    font-size: clamp(40px, 4.4vw, 60px);
 
     line-height: 1;
 
     font-weight: 700;
 
-    letter-spacing: -3px;
+    letter-spacing: -2.2px;
 }
 
 .alumni-heading h1 span {
@@ -316,9 +316,9 @@ body {
 }
 
 .heading-subtitle {
-    margin-top: 17px;
+    margin-top: 12px;
 
-    font-size: 20px;
+    font-size: 18px;
 
     font-weight: 400;
 
@@ -328,7 +328,7 @@ body {
 .heading-line {
     display: flex;
 
-    margin-top: 22px;
+    margin-top: 14px;
 
     width: 84px;
 
@@ -348,11 +348,11 @@ body {
 }
 
 .heading-description {
-    margin-top: 22px;
+    margin-top: 14px;
 
     font-size: 14px;
 
-    line-height: 1.9;
+    line-height: 1.65;
 
     color: #6a6a6a;
 }
@@ -367,9 +367,9 @@ body {
 
     width: 100%;
 
-    height: 375px;
+    height: 300px;
 
-    margin-top: 32px;
+    margin-top: 20px;
 
     display: flex;
     align-items: center;
@@ -415,7 +415,7 @@ body {
     left: 50%;
 
     width: 205px;
-    height: 315px;
+    height: 270px;
 
     border-radius: 15px;
 
@@ -559,7 +559,7 @@ body {
 
     width: 100%;
 
-    height: 215px;
+    height: 172px;
 
     overflow: hidden;
 
@@ -858,7 +858,7 @@ body {
     align-items: center;
     justify-content: center;
 
-    padding: 20px 42px;
+    padding: 8px 32px;
 }
 
 
@@ -871,7 +871,7 @@ body {
 
     max-width: 460px;
 
-    padding: 42px 43px 30px;
+    padding: 30px 38px 24px;
 
     background:
         rgba(255, 255, 255, 0.94);
@@ -911,10 +911,10 @@ body {
 ========================================================= */
 
 .login-icon {
-    width: 60px;
-    height: 60px;
+    width: 54px;
+    height: 54px;
 
-    margin: 0 auto 17px;
+    margin: 0 auto 12px;
 
     border-radius: 50%;
 
@@ -939,7 +939,7 @@ body {
 
     color: #7f1d30;
 
-    font-size: 27px;
+    font-size: 25px;
 
     font-weight: 700;
 }
@@ -947,11 +947,11 @@ body {
 .login-college {
     text-align: center;
 
-    margin-top: 5px;
+    margin-top: 4px;
 
     color: #888;
 
-    font-size: 12px;
+    font-size: 12.5px;
 }
 
 
@@ -966,7 +966,7 @@ body {
 
     gap: 10px;
 
-    margin: 22px 0 30px;
+    margin: 16px 0 22px;
 }
 
 .login-divider span {
@@ -993,7 +993,7 @@ body {
 
 .google-button {
     width: 100%;
-    height: 54px;
+    height: 49px;
 
     border: 1px solid #dcdcdc;
     border-radius: 11px;
@@ -1079,13 +1079,13 @@ body {
 }
 
 .input-group {
-    margin-bottom: 21px;
+    margin-bottom: 16px;
 }
 
 .input-group label {
     display: block;
 
-    margin-bottom: 8px;
+    margin-bottom: 6px;
 
     color: #2d2d2d;
 
@@ -1097,7 +1097,7 @@ body {
 }
 
 .input-wrapper {
-    height: 58px;
+    height: 51px;
 
     border: 1px solid #dcdcdc;
 
@@ -1181,7 +1181,7 @@ body {
 .login-button {
     width: 100%;
 
-    height: 58px;
+    height: 52px;
 
     margin-top: 7px;
 
@@ -1330,7 +1330,7 @@ body {
         height: auto;
         overflow-y: auto !important;
         overflow-x: hidden !important;
-        padding: 20px 16px 32px !important;
+        padding: 16px 16px 16px !important;
         display: flex !important;
         flex-direction: column !important;
         align-items: center !important;
