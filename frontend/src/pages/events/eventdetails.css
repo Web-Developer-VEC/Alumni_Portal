@@ -4,19 +4,19 @@
 ========================================================= */
 
 .ev-detail-page {
-  --maroon: #800000;
-  --dark-maroon: #5c0000;
+  --maroon: #7a1f2b;
+  --dark-maroon: #641923;
   --deep-maroon: #3b0000;
-  --maroon-glow: rgba(128, 0, 0, 0.18);
-  --gold: #fdcc03;
+  --maroon-glow: rgba(122, 31, 43, 0.18);
+  --gold: #f5b301;
   --gold-light: #ffe97a;
   --gold-dark: #d6aa00;
-  --cream: #faf9f5;
-  --light: #f4f4f2;
+  --cream: #ffffff;
+  --light: #fffdf8;
   --card-bg: #ffffff;
-  --border: #e9e7df;
-  --text: #1d1d1f;
-  --text-muted: #6b6b6b;
+  --border: #e8dfcf;
+  --text: #292929;
+  --text-muted: #777777;
   --radius-lg: 24px;
   --radius-md: 16px;
   --radius-sm: 10px;

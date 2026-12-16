@@ -28,23 +28,7 @@ body {
     overflow-y: auto;
     overflow-x: hidden;
 
-    background:
-        radial-gradient(
-            circle at 70% 35%,
-            rgba(255, 196, 30, 0.12),
-            transparent 30%
-        ),
-        radial-gradient(
-            circle at 5% 90%,
-            rgba(128, 31, 48, 0.05),
-            transparent 28%
-        ),
-        linear-gradient(
-            135deg,
-            #ffffff 0%,
-            #fffdf7 50%,
-            #fff9e8 100%
-        );
+    background: #ffffff;
 
     color: #161616;
 

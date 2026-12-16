@@ -6,12 +6,12 @@
 
 .post-approval-page {
     width: 100%;
-    min-height: 100%;
+    min-height: 100vh;
     box-sizing: border-box;
-    padding: 30px;
+    padding: 32px;
     background: #ffffff;
-    color: #131b2e;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    color: #292929;
+    font-family: "Poppins", sans-serif;
 }
 
 .approval-header {
@@ -28,7 +28,7 @@
     align-items: center;
     gap: 7px;
     margin-bottom: 8px;
-    color: #800000;
+    color: #f5b301;
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.06em;
@@ -37,8 +37,8 @@
 
 .approval-header h1 {
     margin: 0;
-    color: #131b2e;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
+    color: #7a1f2b;
+    font-family: "Poppins", sans-serif;
     font-size: 28px;
     font-weight: 700;
     line-height: 1.15;
@@ -46,8 +46,8 @@
 
 .approval-header p {
     margin: 7px 0 0;
-    color: #6e7a73;
-    font-size: 13px;
+    color: #777;
+    font-size: 14px;
     line-height: 1.5;
 }
 
@@ -56,27 +56,28 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-width: 92px;
+    min-width: 100px;
     min-height: 68px;
+    padding: 12px 20px;
     box-sizing: border-box;
-    border: 1px solid #e2e7ff;
-    border-radius: 16px;
-    background:  #faf8ff;
-    box-shadow: 0 4px 12px rgba(19, 27, 46, 0.06);
+    border: 1px solid #eadfc5;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 2px 8px rgba(80, 50, 30, 0.04);
 }
 
 .pending-count span {
-    color: #800000;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 23px;
+    color: #7a1f2b;
+    font-family: "Poppins", sans-serif;
+    font-size: 24px;
     font-weight: 700;
     line-height: 1;
 }
 
 .pending-count small {
     margin-top: 5px;
-    color: #6e7a73;
-    font-size: 10px;
+    color: #777;
+    font-size: 12px;
 }
 
 .approval-list {
@@ -101,18 +102,19 @@
     display: flex;
     flex-direction: column;
     gap: 0;
-    padding: 16px;
-    border-radius: 24px;
+    padding: 20px;
+    border: 1px solid #e8dfcf;
+    border-radius: 14px;
     background: #ffffff;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    box-shadow: 0 2px 8px rgba(80, 50, 30, 0.04);
     transition:
-        transform 0.3s ease,
-        box-shadow 0.3s ease;
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
 }
 
 .job-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 12px 30px rgba(19, 27, 46, 0.14);
+    border-color: #d8c5a4;
+    box-shadow: 0 5px 18px rgba(80, 50, 30, 0.08);
 }
 
 /* Header */
@@ -141,22 +143,23 @@
 .avatar-fallback {
     width: 48px;
     height: 48px;
-    border-radius: 14px;
+    border-radius: 50%;
 }
 
 .avatar-img {
     display: block;
     object-fit: cover;
+    border: 2px solid #f5b301;
 }
 
 .avatar-fallback {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #dae2fd;
-    color: #005d42;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 17px;
+    background: #fdf0c8;
+    color: #7a1f2b;
+    font-family: "Poppins", sans-serif;
+    font-size: 16px;
     font-weight: 700;
 }
 
@@ -171,7 +174,7 @@
     justify-content: center;
     border: 2px solid #ffffff;
     border-radius: 50%;
-    background: #047857;
+    background: #35a866;
     color: #ffffff;
 }
 
@@ -189,34 +192,34 @@
 }
 
 .alumni-name {
-    color: #131b2e;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 15px;
-    font-weight: 700;
+    color: #292929;
+    font-family: "Poppins", sans-serif;
+    font-size: 16px;
+    font-weight: 600;
     line-height: 1.2;
 }
 
 .batch-tag {
     padding: 2px 8px;
+    border: 1px solid #f6e3a1;
     border-radius: 999px;
-    background: #e3dfff;
-    color: #372abf;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    background: #fff6d4;
+    color: #7a1f2b;
+    font-family: "Poppins", sans-serif;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
 }
 
 .posted-ago {
-    color: #6e7a73;
-    font-size: 11px;
+    color: #888;
+    font-size: 12px;
 }
 
 .designation-text {
     margin-top: 4px;
-    color: #3e4943;
-    font-size: 12px;
+    color: #666;
+    font-size: 13px;
 }
 
 .review-badge {
@@ -272,8 +275,8 @@
     justify-content: space-between;
     box-sizing: border-box;
     padding: 0 32px;
-    background: linear-gradient(135deg, #800000, #047857, #00766c);
-    color:  #faf8ff;
+    background: linear-gradient(135deg, #5c0000, #7a1f2b 60%, #a3162f);
+    color: #ffffff;
 }
 
 .hero-gradient > div:first-child {
@@ -282,7 +285,7 @@
 }
 
 .hero-gradient > div:first-child > span {
-    color: #6bd8cb;
+    color: #fdcc03;
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.1em;
@@ -292,7 +295,7 @@
 .hero-gradient h2 {
     max-width: 540px;
     margin: 7px 0 0;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
+    font-family: "Poppins", sans-serif;
     font-size: 23px;
     line-height: 1.25;
 }
@@ -304,10 +307,11 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    border: 1px solid rgba(255, 255, 255, 0.25);
+    border: 1px solid rgba(253, 204, 3, 0.4);
     border-radius: 18px;
-    background: rgba(255, 255, 255, 0.14);
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
+    background: rgba(253, 204, 3, 0.16);
+    color: #fdcc03;
+    font-family: "Poppins", sans-serif;
     font-size: 29px;
     font-weight: 700;
 }
@@ -338,22 +342,25 @@
     display: inline-flex;
     align-items: center;
     padding: 6px 10px;
+    border: 1px solid #f6e3a1;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.94);
-    color: #131b2e;
+    background: #fff6d4;
+    color: #7a1f2b;
     font-size: 10px;
-    font-weight: 700;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .badge-freshers {
-    background: #97f5cc;
-    color: #005d42;
+    background: #f5faf3;
+    border-color: #d9e6d6;
+    color: #3f6338;
 }
 
 .badge-referral {
-    background: #e3dfff;
-    color: #372abf;
+    background: #fdf0c8;
+    border-color: #f6e3a1;
+    color: #7a1f2b;
 }
 
 .hero-bottom-bar {
@@ -372,14 +379,14 @@
 
 .hero-company-label {
     margin-bottom: 3px;
+    color: #fdcc03;
     font-size: 11px;
     font-weight: 600;
-    opacity: 0.85;
 }
 
 .hero-bottom-bar h2 {
     margin: 0;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
+    font-family: "Poppins", sans-serif;
     font-size: 22px;
     font-weight: 700;
     line-height: 1.2;
@@ -409,7 +416,7 @@
 
 .description-text {
     margin: 0;
-    color: #3e4943;
+    color: #555;
     font-size: 13px;
     line-height: 1.7;
 }
@@ -418,10 +425,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    color: #005d42;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
+    color: #7a1f2b;
+    font-family: "Poppins", sans-serif;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
 }
 
 .meta-grid {
@@ -436,8 +443,9 @@
     align-items: flex-start;
     gap: 10px;
     padding: 12px;
-    border-radius: 12px;
-    background: #f2f3ff;
+    border: 1px solid #eee7da;
+    border-radius: 10px;
+    background: #fffdf8;
 }
 
 .meta-pill-icon {
@@ -448,7 +456,7 @@
     justify-content: center;
     flex-shrink: 0;
     margin-top: 2px;
-    color: #6e7a73;
+    color: #7a1f2b;
 }
 
 .meta-pill-icon svg {
@@ -463,17 +471,17 @@
 }
 
 .meta-pill-text > span {
-    color: #3e4943;
-    font-size: 10px;
+    color: #888;
+    font-size: 11px;
 }
 
 .meta-pill-text strong {
     overflow-wrap: anywhere;
     margin-top: 2px;
-    color: #131b2e;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 11px;
-    font-weight: 700;
+    color: #333;
+    font-family: "Poppins", sans-serif;
+    font-size: 12px;
+    font-weight: 600;
     line-height: 1.4;
 }
 
@@ -486,23 +494,26 @@
 
 .skills-label {
     margin-right: 3px;
-    color: #3e4943;
-    font-size: 11px;
+    color: #666;
+    font-size: 12px;
 }
 
 .skill-chip {
     padding: 5px 10px;
+    border: 1px solid #e8dfcf;
     border-radius: 8px;
-    background: #eaedff;
-    color: #283044;
-    font-size: 10px;
+    background: #ffffff;
+    color: #333;
+    font-size: 11px;
     transition:
         background 0.18s ease,
+        border-color 0.18s ease,
         transform 0.18s ease;
 }
 
 .skill-chip:hover {
-    background: #e3dfff;
+    background: #fffdf8;
+    border-color: #d8c5a4;
     transform: translateY(-1px);
 }
 
@@ -518,14 +529,14 @@
     gap: 10px;
     box-sizing: border-box;
     padding: 13px 20px;
-    border-radius: 12px;
-    background: #fdcc03;
-    color: #000000;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
+    border-radius: 10px;
+    background: #f5b301;
+    color: #3a2b00;
+    font-family: "Poppins", sans-serif;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     text-decoration: none;
-    box-shadow: 0 2px 6px rgba(19, 27, 46, 0.08);
+    box-shadow: 0 2px 6px rgba(80, 50, 30, 0.08);
     transition:
         background 0.2s ease,
         color 0.2s ease,
@@ -533,7 +544,7 @@
 }
 
 .cta-btn:hover {
-    background: #800000;
+    background: #7a1f2b;
     color: #ffffff;
     transform: translateY(-1px);
 }
@@ -557,7 +568,7 @@
     gap: 16px;
     margin-top: 24px;
     padding-top: 18px;
-    border-top: 1px solid #e2e7ff;
+    border-top: 1px solid #eee7da;
 }
 
 .social-left {
@@ -571,19 +582,19 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: #6e7a73;
+    color: #777;
     font-size: 11px;
 }
 
 .social-left svg {
-    color: #6e7a73;
+    color: #777;
 }
 
 .original-post-label {
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    color: #6e7a73;
+    color: #777;
     font-size: 10px;
 }
 
@@ -598,10 +609,10 @@
     gap: 18px;
     margin-top: 16px;
     padding: 15px 17px;
-    border: 1px solid #e2e7ff;
-    border-radius: 15px;
-    background: #ffffff;
-    box-shadow: 0 3px 12px rgba(19, 27, 46, 0.05);
+    border: 1px solid #eee7da;
+    border-radius: 12px;
+    background: #fffdf8;
+    box-shadow: none;
 }
 
 .moderation-info {
@@ -628,39 +639,36 @@
 }
 
 .moderation-info strong {
-    color: #283044;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 11px;
+    color: #292929;
+    font-family: "Poppins", sans-serif;
+    font-size: 12px;
 }
 
 .moderation-info span:not(.moderation-dot) {
-    color: #6e7a73;
-    font-size: 10px;
+    color: #777;
+    font-size: 11px;
 }
 
 .moderation-actions {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 12px;
     flex-shrink: 0;
 }
 
 .moderation-actions button {
-    height: 40px;
+    height: 42px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 7px;
-    padding: 0 15px;
-    border-radius: 10px;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 11px;
-    font-weight: 700;
+    padding: 0 18px;
+    border-radius: 8px;
+    font-family: "Poppins", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
     cursor: pointer;
-    transition:
-        transform 0.18s ease,
-        box-shadow 0.18s ease,
-        background 0.18s ease;
+    transition: all 0.2s ease;
 }
 
 .moderation-actions button:hover {
@@ -668,27 +676,27 @@
 }
 
 .reject-button {
-    border: 1px solid #e6bfc0;
+    border: 1px solid #d9b8b8;
     background: #ffffff;
-    min-height: 34px;
-    color: #ba1a1a;
+    min-height: 42px;
+    color: #9a3030;
 }
 
 .reject-button:hover {
-    background: #fff4f3;
-    box-shadow: 0 5px 14px rgba(186, 26, 26, 0.08);
+    border-color: #9a3030;
+    background: #fff4f4;
 }
 
 .approve-button {
-    border: 1px solid #800000;
-    background: #800000;
-    min-height: 34px;
+    border: 1px solid #7a1f2b;
+    background: #7a1f2b;
+    min-height: 42px;
     color: #ffffff;
 }
 
 .approve-button:hover {
-    background: #680000;
-    box-shadow: 0 6px 16px rgba(128, 0, 0, 0.18);
+    border-color: #641923;
+    background: #641923;
 }
 
 /* =========================================================
@@ -697,14 +705,14 @@
 
 .empty-state {
     max-width: 980px;
-    min-height: 330px;
+    min-height: 300px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    border: 2px solid #e2e7ff;
-    border-radius: 24px;
+    border: 1px solid #e8dfcf;
+    border-radius: 14px;
     background: #ffffff;
     text-align: center;
 }
@@ -716,21 +724,22 @@
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    background: #e8f7f0;
-    color: #047857;
+    background: #fdf0c8;
+    color: #7a1f2b;
 }
 
 .empty-state h2 {
     margin: 16px 0 5px;
-    color: #131b2e;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
+    color: #333;
+    font-family: "Poppins", sans-serif;
     font-size: 18px;
+    font-weight: 600;
 }
 
 .empty-state p {
     margin: 0;
-    color: #6e7a73;
-    font-size: 12px;
+    color: #888;
+    font-size: 13px;
 }
 
 /* =========================================================
@@ -745,18 +754,19 @@
     align-items: center;
     justify-content: center;
     padding: 20px;
-    background: rgba(19, 27, 46, 0.45);
-    backdrop-filter: blur(5px);
+    background: rgba(35, 25, 20, 0.55);
+    backdrop-filter: blur(3px);
 }
 
 .popup {
     width: 100%;
-    max-width: 440px;
+    max-width: 460px;
     padding: 28px;
     box-sizing: border-box;
-    border-radius: 20px;
+    border: 1px solid #eadfcf;
+    border-radius: 16px;
     background: #ffffff;
-    box-shadow: 0 24px 60px rgba(19, 27, 46, 0.22);
+    box-shadow: 0 18px 50px rgba(40, 25, 15, 0.2);
     text-align: center;
     animation: popup-in 0.2s ease-out;
 }
@@ -784,93 +794,93 @@
 }
 
 .popup-icon-success {
-    background: #e8f7f0;
-    color: #047857;
+    background: #edf7e9;
+    color: #4c7a43;
 }
 
 .popup-icon-danger {
-    background: #ffdad6;
-    color: #ba1a1a;
+    background: #fff0f0;
+    color: #a03333;
 }
 
 .popup h2 {
     margin: 0;
-    color: #131b2e;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 19px;
+    color: #333333;
+    font-family: "Poppins", sans-serif;
+    font-size: 20px;
 }
 
 .popup p {
     margin: 8px auto 0;
-    color: #6e7a73;
-    font-size: 12px;
+    color: #666666;
+    font-size: 14px;
     line-height: 1.6;
 }
 
 .popup-title {
     display: block;
     margin-top: 12px;
-    color: #800000;
-    font-size: 12px;
+    color: #7a1f2b;
+    font-size: 13px;
     line-height: 1.5;
 }
 
 .rejection-textarea {
     width: 100%;
     margin-top: 17px;
-    padding: 12px;
+    padding: 12px 13px;
     box-sizing: border-box;
     resize: vertical;
-    border: 1px solid #d9dfef;
-    border-radius: 11px;
+    border: 1px solid #ddd4c6;
+    border-radius: 9px;
     outline: none;
-    background: #faf8ff;
-    color: #131b2e;
-    font-family: Inter, sans-serif;
-    font-size: 12px;
+    background: #fffdf9;
+    color: #333333;
+    font-family: "Poppins", sans-serif;
+    font-size: 13px;
 }
 
 .rejection-textarea:focus {
-    border-color: #800000;
-    box-shadow: 0 0 0 3px rgba(128, 0, 0, 0.08);
+    border-color: #7a1f2b;
+    box-shadow: 0 0 0 3px rgba(122, 31, 43, 0.08);
 }
 
 .popup-actions {
     display: flex;
     justify-content: center;
-    gap: 9px;
+    gap: 10px;
     margin-top: 20px;
 }
 
 .popup-actions button {
-    min-height: 40px;
+    min-height: 42px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 0 15px;
-    border-radius: 10px;
-    font-family: "Plus Jakarta Sans", Inter, sans-serif;
-    font-size: 11px;
-    font-weight: 700;
+    gap: 7px;
+    padding: 0 17px;
+    border-radius: 8px;
+    font-family: "Poppins", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
     cursor: pointer;
 }
 
 .popup-cancel {
-    border: 1px solid #d9dfef;
+    border: 1px solid #ddd4c6;
     background: #ffffff;
-    color: #3e4943;
+    color: #666666;
 }
 
 .popup-approve {
-    border: 1px solid #800000;
-    background: #800000;
+    border: 1px solid #7a1f2b;
+    background: #7a1f2b;
     color: #ffffff;
 }
 
 .popup-reject {
-    border: 1px solid #ba1a1a;
-    background: #ba1a1a;
+    border: 1px solid #9a3030;
+    background: #9a3030;
     color: #ffffff;
 }
 

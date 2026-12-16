@@ -2,7 +2,7 @@
     width: 100%;
     min-height: 100vh;
     padding: 32px;
-    background: #faf8f2;
+    background: #ffffff;
     font-family: "Poppins", sans-serif;
 }
 
@@ -645,7 +645,7 @@
     font-weight: 600;
 }
 
-.popup-card > p {
+.popup-card>p {
     margin: 0;
 
     color: #666666;
@@ -654,7 +654,7 @@
     line-height: 1.6;
 }
 
-.popup-card > p strong {
+.popup-card>p strong {
     color: #7a1f2b;
     font-weight: 600;
 }
@@ -920,7 +920,8 @@
     from {
         transform: rotate(0deg);
     }
+
     to {
         transform: rotate(360deg);
     }
-}
+}
