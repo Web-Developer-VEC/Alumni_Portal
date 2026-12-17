@@ -2542,6 +2542,57 @@
   }
 }
 
+.floatingFilterBox {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  width: 100%;
+  margin-top: 8px;
+  z-index: 40;
+}
+
+.floatingFilterBox .filterSidebar {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  position: static;
+  max-height: none;
+  overflow-y: visible;
+}
+
+.floatingFilterBox .filterCard {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem 1.25rem;
+  align-items: start;
+  padding: 1rem 1.25rem;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.14);
+}
+
+.floatingFilterBox .filterCardHeader {
+  grid-column: 1 / -1;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.floatingFilterBox .filterToggleSection {
+  grid-column: 1 / -1;
+  padding: 0;
+  border-top: none;
+}
+
+.floatingFilterBox .filterSection {
+  border-top: none;
+  padding: 0.25rem 0;
+}
+
+@media (max-width: 1024px) {
+  .floatingFilterBox .filterCard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .leftProfileCol {
   width: 100%;
   display: flex;
