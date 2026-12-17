@@ -1,0 +1,164 @@
+{
+  "baseUrl": "http://localhost:5000/api/messages",
+  "headers": {
+    "Authorization": "Bearer <jwt_token>"
+  },
+  "endpoints": {
+    "sendMessageText": {
+      "method": "POST",
+      "url": "/api/messages/send",
+      "contentType": "application/json",
+      "body": {
+        "receiverId": "6b220fc34ea54baa6e446d52",
+        "text": "Hello! I would like to connect regarding mentorship."
+      },
+      "response": {
+        "success": true,
+        "conversation": {
+          "id": "676000000000000000000001",
+          "status": "PENDING",
+          "requestMessageCount": 1,
+          "remainingMessages": 2
+        },
+        "message": {
+          "_id": "676000000000000000000002",
+          "conversationId": "676000000000000000000001",
+          "sender": {
+            "_id": "6b220fc34ea54baa6e446d50",
+            "name": "Priyadharsan T",
+            "displayName": "Priyadharsan T",
+            "email": "student@gmail.com",
+            "role": "STUDENT"
+          },
+          "receiver": {
+            "_id": "6b220fc34ea54baa6e446d52",
+            "name": "Arjun Kumar",
+            "displayName": "Arjun Kumar",
+            "email": "alumini@gmail.com",
+            "role": "ALUMNI"
+          },
+          "text": "Hello! I would like to connect regarding mentorship.",
+          "attachments": [],
+          "readBy": ["6b220fc34ea54baa6e446d50"],
+          "createdAt": "2026-12-16T05:30:00.000Z"
+        }
+      }
+    },
+    "sendMessageWithAttachments": {
+      "method": "POST",
+      "url": "/api/messages/send",
+      "contentType": "multipart/form-data",
+      "formData": {
+        "receiverId": "6b220fc34ea54baa6e446d52",
+        "text": "Please find my resume and screenshot attached.",
+        "attachments": [
+          "<file: image/* or PDF/DOC/DOCX/XLS/XLSX/PPT/PPTX/TXT, max 10MB, up to 5 files>"
+        ]
+      },
+      "response": {
+        "success": true,
+        "conversation": {
+          "id": "676000000000000000000001",
+          "status": "PENDING",
+          "requestMessageCount": 2,
+          "remainingMessages": 1
+        },
+        "message": {
+          "_id": "676000000000000000000003",
+          "conversationId": "676000000000000000000001",
+          "text": "Please find my resume and screenshot attached.",
+          "attachments": [
+            {
+              "url": "https://<bucket>.s3.<region>.amazonaws.com/messages/676000000000000000000001/1765863000000-resume.pdf",
+              "key": "messages/676000000000000000000001/1765863000000-resume.pdf",
+              "fileName": "resume.pdf",
+              "mimeType": "application/pdf",
+              "size": 104857,
+              "fileType": "document"
+            }
+          ],
+          "readBy": ["6b220fc34ea54baa6e446d50"],
+          "createdAt": "2026-12-16T05:31:00.000Z"
+        }
+      }
+    },
+    "acceptMessageRequest": {
+      "method": "PATCH",
+      "url": "/api/messages/:conversationId/accept",
+      "body": null,
+      "response": {
+        "success": true,
+        "message": "Message request accepted. User can now message without restriction.",
+        "conversation": {
+          "_id": "676000000000000000000001",
+          "status": "ACCEPTED",
+          "requestMessageCount": 3,
+          "acceptedAt": "2026-12-16T05:32:00.000Z"
+        }
+      }
+    },
+    "getMessageRequests": {
+      "method": "GET",
+      "url": "/api/messages/requests",
+      "body": null,
+      "response": {
+        "success": true,
+        "requests": [
+          {
+            "_id": "676000000000000000000001",
+            "initiator": {
+              "_id": "6b220fc34ea54baa6e446d50",
+              "name": "Priyadharsan T",
+              "displayName": "Priyadharsan T",
+              "email": "student@gmail.com",
+              "role": "STUDENT"
+            },
+            "status": "PENDING",
+            "requestMessageCount": 1,
+            "lastMessageText": "Hello! I would like to connect regarding mentorship.",
+            "lastMessageAt": "2026-12-16T05:30:00.000Z"
+          }
+        ]
+      }
+    },
+    "getConversations": {
+      "method": "GET",
+      "url": "/api/messages/conversations?filter=accepted",
+      "queryParams": {
+        "filter": "accepted | pending | all"
+      },
+      "body": null
+    },
+    "getMessages": {
+      "method": "GET",
+      "url": "/api/messages/:conversationId?page=1&limit=30",
+      "queryParams": {
+        "page": 1,
+        "limit": 30
+      },
+      "body": null
+    }
+  },
+  "socketEvents": {
+    "url": "http://localhost:5000",
+    "auth": {
+      "token": "<jwt_token>"
+    },
+    "events": {
+      "message:new": {
+        "conversationId": "676000000000000000000001",
+        "conversationStatus": "PENDING",
+        "message": {}
+      },
+      "message:accepted": {
+        "conversationId": "676000000000000000000001",
+        "status": "ACCEPTED",
+        "acceptedAt": "2026-12-16T05:32:00.000Z"
+      },
+      "message:read": {
+        "conversationId": "676000000000000000000001",
+        "readBy": "6b220fc34ea54baa6e446d52"
+      }
+    }
+  }
+}

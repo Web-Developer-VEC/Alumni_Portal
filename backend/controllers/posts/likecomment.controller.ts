@@ -533,3 +533,59 @@ export const sharePost = async (
     });
   }
 };
+
+// =============================================
+// TOGGLE SAVE POST  (POST /save or POST /:postId/save)
+// =============================================
+
+export const toggleSavePost = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const postId = String(req.params.postId || req.body?.postId || "");
+
+    if (!isValidId(postId)) {
+      res.status(400).json({ message: "Valid postId is required" });
+      return;
+    }
+
+    const user = await resolveUser(req, res);
+    if (!user) return;
+
+    const postExists = await Post.exists({ _id: postId });
+    if (!postExists) {
+      res.status(404).json({ message: "Post not found" });
+      return;
+    }
+
+    const currentSaved = (user.savedPosts || []).map((id) => id.toString());
+    const alreadySaved = currentSaved.includes(postId);
+
+    if (alreadySaved) {
+      await User.updateOne(
+        { _id: user._id },
+        { $pull: { savedPosts: new Types.ObjectId(postId) } }
+      );
+    } else {
+      await User.updateOne(
+        { _id: user._id },
+        { $addToSet: { savedPosts: new Types.ObjectId(postId) } }
+      );
+    }
+
+    res.status(200).json({
+      success: true,
+      saved: !alreadySaved,
+      postId,
+      message: !alreadySaved
+        ? "Post saved to your profile"
+        : "Post removed from saved posts",
+    });
+  } catch (error) {
+    console.error("Toggle save post error:", error);
+    res.status(500).json({
+      message: "Internal server error while saving post",
+    });
+  }
+};

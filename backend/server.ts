@@ -28,7 +28,7 @@ app.use(express.urlencoded({ extended: true }));
 // API REQUEST & RESPONSE LOGGER
 app.use((req, res, next) => {
   const startTime = Date.now();
-  let responseBody = null;
+  let responseBody: unknown = null;
 
   // Capture JSON response
   const originalJson = res.json;

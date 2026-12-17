@@ -16,7 +16,7 @@ const router = express.Router();
 // ==========================================
 // Fetch profile details by token
 router.get("/profile", getProfileByToken);
-router.put("/profile", getProfileByToken);
+router.post("/profile", getProfileByToken);
 
 // Update profile details (supports JSON & multipart/form-data with profilePic)
 router.put("/profile", uploadProfilePic, updateProfileByToken);

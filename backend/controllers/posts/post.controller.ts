@@ -309,10 +309,20 @@ export const getPosts = async (
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
     const skip = (page - 1) * limit;
 
+    const userId = extractOptionalUserId(req.headers.authorization);
+    const savedPostIds = new Set<string>();
+    if (userId) {
+      const me = await User.findById(userId).select("savedPosts").lean();
+      for (const sid of me?.savedPosts || []) {
+        savedPostIds.add(sid.toString());
+      }
+    }
+
     if (mode === "latest") {
       const [posts, total] = await Promise.all([
         Post.find()
           .populate("author", "name displayName email profilePic")
+          .populate("comments.user", "name displayName username profilePic")
           .sort({ createdAt: -1 })
           .skip(skip)
           .limit(limit)
@@ -320,10 +330,18 @@ export const getPosts = async (
         Post.countDocuments(),
       ]);
 
+      const enriched = posts.map((post: any) => ({
+        ...post,
+        isLiked: Boolean(
+          userId && post.likedBy?.some((id: any) => id.toString() === userId)
+        ),
+        isSaved: savedPostIds.has(post._id.toString()),
+      }));
+
       res.status(200).json({
         success: true,
         mode,
-        posts,
+        posts: enriched,
         page,
         limit,
         total,
@@ -332,11 +350,11 @@ export const getPosts = async (
       return;
     }
 
-    const userId = extractOptionalUserId(req.headers.authorization);
     const ctx = await buildUserRecommendationContext(userId);
 
     const candidates = await Post.find()
       .populate("author", "name displayName email profilePic")
+      .populate("comments.user", "name displayName username profilePic")
       .sort({ createdAt: -1 })
       .limit(200)
       .lean();
@@ -345,6 +363,10 @@ export const getPosts = async (
       const { score, reason } = scorePostForUser(post, ctx);
       return {
         ...post,
+        isLiked: Boolean(
+          userId && (post as any).likedBy?.some((id: any) => id.toString() === userId)
+        ),
+        isSaved: savedPostIds.has(post._id.toString()),
         _score: score,
         recommendationScore: score,
         recommendationReason: reason,

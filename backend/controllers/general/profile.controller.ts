@@ -122,6 +122,11 @@ export const getProfileByToken = async (
 
     const user = await User.findOne({ $or: userQuery })
       .select("-password")
+      .populate({
+        path: "savedPosts",
+        select: "title content company role location type createdAt author",
+        populate: { path: "author", select: "name displayName profilePic" },
+      })
       .lean();
 
     // 2. Fetch AlumniProfile details
@@ -178,6 +183,22 @@ export const getProfileByToken = async (
       workLocation: profile?.workLocation || "",
       officialEmail: profile?.officialEmail || "",
       linkedInUrl: profile?.linkedInUrl || "",
+
+      // Saved Posts
+      savedPosts: Array.isArray((user as any)?.savedPosts)
+        ? (user as any).savedPosts.map((sp: any) => ({
+            id: sp._id?.toString(),
+            title: sp.title || "",
+            content: sp.content || "",
+            company: sp.company || "",
+            role: sp.role || "",
+            location: sp.location || "",
+            type: sp.type || "",
+            createdAt: sp.createdAt,
+            authorName:
+              sp.author?.displayName || sp.author?.name || "Alumni",
+          }))
+        : [],
     };
 
     res.status(200).json({
@@ -267,31 +288,46 @@ export const updateProfileByToken = async (
       profile = new alumniprofile({ email: targetEmail });
     }
 
-    const {
-      fullName,
-      name,
-      displayName,
-      dateOfBirth,
-      gender,
-      mobileNumber,
-      registerNumber,
-      programme,
-      department,
-      batch,
-      address,
-      city,
-      state,
-      country,
-      pincode,
-      company,
-      designation,
-      industry,
-      workLocation,
-      officialEmail,
-      linkedInUrl,
-      profilePic,
-      profilePicture,
-    } = req.body;
+    const body = req.body || {};
+    const personalSection =
+      body.personal && typeof body.personal === "object" ? body.personal : {};
+    const educationSection =
+      body.education && typeof body.education === "object" ? body.education : {};
+    const addressSection =
+      body.address && typeof body.address === "object" ? body.address : {};
+    const statusSection =
+      body.status && typeof body.status === "object" ? body.status : {};
+
+    const fullName = body.fullName ?? personalSection.fullName;
+    const name = body.name;
+    const displayName = body.displayName;
+    const dateOfBirth = body.dateOfBirth ?? personalSection.dateOfBirth;
+    const gender = body.gender ?? personalSection.gender;
+    const mobileNumber =
+      body.mobileNumber ?? body.mobile ?? personalSection.mobileNumber ?? personalSection.mobile;
+
+    const registerNumber = body.registerNumber ?? educationSection.registerNumber;
+    const programme = body.programme ?? educationSection.programme;
+    const department = body.department ?? educationSection.department;
+    const batch = body.batch ?? educationSection.batch;
+
+    const address =
+      typeof body.address === "string" ? body.address : addressSection.address;
+    const city = body.city ?? addressSection.city;
+    const state = body.state ?? addressSection.state;
+    const country = body.country ?? addressSection.country;
+    const pincode = body.pincode ?? addressSection.pincode;
+
+    const company =
+      body.company ?? body.organization ?? statusSection.company ?? statusSection.organization;
+    const designation = body.designation ?? statusSection.designation;
+    const industry = body.industry ?? statusSection.industry;
+    const workLocation = body.workLocation ?? statusSection.workLocation;
+    const officialEmail = body.officialEmail ?? statusSection.officialEmail;
+    const linkedInUrl =
+      body.linkedInUrl ?? body.linkedin ?? statusSection.linkedInUrl ?? statusSection.linkedin;
+    const profilePic = body.profilePic ?? personalSection.profilePic;
+    const profilePicture = body.profilePicture;
 
     // Handle Profile Picture upload if file is attached
     let uploadedPicUrl = "";

@@ -12,6 +12,7 @@ import {
   likePost,
   unlikePost,
   sharePost,
+  toggleSavePost,
   addComment,
   getComments,
   deleteComment,
@@ -51,6 +52,10 @@ router.delete("/like", unlikePost);
 // Share a post
 router.post("/share", sharePost);
 router.post("/:postId/share", sharePost);
+
+// Save / Bookmark a post to user's profile
+router.post("/save", toggleSavePost);
+router.post("/:postId/save", toggleSavePost);
 
 // -----------------------------------------
 // Comments
