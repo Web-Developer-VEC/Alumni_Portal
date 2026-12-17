@@ -43,6 +43,7 @@ function AppRoute() {
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="profile" element={<Profile/>}/>
+                <Route path="profile/:id" element={<Profile/>}/>
                 <Route path="notifications" element={<Notifications />} />
                 <Route path="messages" element={<Messages />} />
             </Route >
@@ -56,6 +57,7 @@ function AppRoute() {
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="profile" element={<Profile/>}/>
+                <Route path="profile/:id" element={<Profile/>}/>
                 <Route path="notifications" element={<Notifications />} />
             </Route>
 
@@ -68,6 +70,7 @@ function AppRoute() {
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="mentor" element={<Mentorship />} />
                 <Route path="profile" element={<Profile/>}/>
+                <Route path="profile/:id" element={<Profile/>}/>
                 <Route path="notifications" element={<Notifications />} />
                 <Route path="messages" element={<Messages />} />
                 

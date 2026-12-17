@@ -1205,6 +1205,51 @@
    LINKEDIN
 ========================= */
 
+.modal-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 22px;
+}
+
+.view-profile-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex: 1;
+    height: 42px;
+    border-radius: 8px;
+    border: none;
+    background: #800000;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.view-profile-button:hover {
+    background: #f5b301;
+}
+
+.modal-actions .linkedin-button {
+    margin-top: 0;
+    flex: 1;
+    width: auto;
+}
+
+@media (max-width: 600px) {
+    .modal-actions {
+        flex-direction: column;
+    }
+
+    .view-profile-button,
+    .modal-actions .linkedin-button {
+        width: 100%;
+    }
+}
+
 .linkedin-button {
     display: flex;
     align-items: center;

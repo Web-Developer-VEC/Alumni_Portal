@@ -1226,3 +1226,258 @@ textarea.fieldInput {
     flex-shrink: 0;
   }
 }
+
+/* =========================================================
+   MEMBER PROFILE VIEW (TWO-COLUMN LAYOUT)
+========================================================= */
+
+.memberTopBar {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+}
+
+.memberBackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #e7dcd7;
+  background: #ffffff;
+  color: #4a3934;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.memberBackBtn:hover {
+  background: #fff9ec;
+  border-color: #f5b301;
+  color: #800000;
+}
+
+.memberCardBody {
+  padding: 0.9rem 0.95rem !important;
+}
+
+.memberTopRow {
+  padding-bottom: 0.65rem !important;
+}
+
+.memberAvatarWrap {
+  width: 48px !important;
+  height: 48px !important;
+}
+
+.memberName {
+  font-size: 15px !important;
+}
+
+.memberHeadline {
+  margin: 8px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4a3934;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.memberDetailsGrid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.memberDetailBox {
+  background: #faf7f5;
+  border: 1px solid #eadfd9;
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.memberDetailBoxFull {
+  grid-column: 1 / -1;
+}
+
+.memberDetailBox span {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #8a736b;
+}
+
+.memberDetailBox strong {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #2b1d19;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.memberAboutSection {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 9px;
+  background: #faf7f5;
+  border: 1px solid #eadfd9;
+  border-radius: 8px;
+}
+
+.memberAboutSection h3,
+.memberSkillsSection h3 {
+  margin: 0 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #7b665f;
+}
+
+.memberAboutSection p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #4a3934;
+}
+
+.memberSkillsSection {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 9px;
+  background: #faf7f5;
+  border: 1px solid #eadfd9;
+  border-radius: 8px;
+}
+
+.memberSkillList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.memberSkillList span {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e7dcd7;
+  color: #5a4741;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.memberLinkedinBtn {
+  margin-top: 10px;
+  width: 100%;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  background: #800000;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.memberLinkedinBtn:hover {
+  background: #f5b301;
+  color: #2f1414;
+}
+
+.memberPostsHeaderCard {
+  background: #ffffff;
+  border: 1px solid #e7dcd7;
+  border-radius: 16px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.memberPostsHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #800000;
+}
+
+.memberPostsHeaderLeft h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #2b1d19;
+}
+
+.memberPostsHeaderLeft p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #7b665f;
+}
+
+.memberPostsBadge {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #fff4d1;
+  border: 1px solid #f5d36b;
+  color: #800000;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.memberStateBox,
+.memberEmptyPosts {
+  background: #ffffff;
+  border: 1px solid #e7dcd7;
+  border-radius: 16px;
+  padding: 36px 24px;
+  text-align: center;
+  color: #6b5650;
+  font-size: 14px;
+}
+
+.memberEmptyPosts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.memberEmptyPosts h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #2b1d19;
+}
+
+.memberEmptyPosts p {
+  margin: 0;
+  font-size: 13px;
+  color: #7b665f;
+}
+
+.memberRetryBtn {
+  margin-top: 12px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: none;
+  background: #800000;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}

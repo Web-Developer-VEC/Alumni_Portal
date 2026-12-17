@@ -63,6 +63,7 @@ const mapAuthor = (author) => {
   const a = author && typeof author === "object" ? author : {};
   return {
     id: a._id || (typeof author === "string" ? author : undefined),
+    email: a.email || "",
     name: a.name || a.fullName || a.username || "Alumni",
     batch:
       a.batch ||
@@ -2924,3 +2925,5 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     </div>
   );
 }
+
+export { FontStyles, JobCard, usePosts, useToast, absUrl, initials };

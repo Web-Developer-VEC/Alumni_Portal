@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import ThemeDropDown from "../../components/common/ThemeDropDown";
 import { getAlumniMembers } from "../../api/alumni";
 import {
@@ -15,12 +15,19 @@ import {
     Mail,
     Phone,
     CalendarDays,
+    UserRound,
 } from "lucide-react";
 
 import styles from "./Members.module.css";
 
 function Members() {
     const navigate = useNavigate();
+    const location = useLocation();
+    const basePath = location.pathname.startsWith("/admin")
+        ? "/admin"
+        : location.pathname.startsWith("/alumni")
+        ? "/alumni"
+        : "/student";
     const [alumniList, setAlumniList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [imageErrors, setImageErrors] = useState({});
@@ -678,29 +685,46 @@ function Members() {
                             </div>
                         )}
 
-                        {selectedAlumni.linkedIn && (
-                            <a
-                                href={selectedAlumni.linkedIn}
-                                target="_blank"
-                                rel="noreferrer"
-                                className={styles["linkedin-button"]}
+                        <div className={styles["modal-actions"]}>
+                            <button
+                                type="button"
+                                className={styles["view-profile-button"]}
+                                onClick={() => {
+                                    const memberId = selectedAlumni.id || selectedAlumni._id;
+                                    setSelectedAlumni(null);
+                                    navigate(`${basePath}/profile/${memberId}`, {
+                                        state: { member: selectedAlumni },
+                                    });
+                                }}
                             >
-                                <span className={styles["linkedin-icon"]}>
-                                    <svg
-                                        width="18"
-                                        height="18"
-                                        viewBox="0 0 24 24"
-                                        aria-hidden="true"
-                                    >
-                                        <path
-                                            fill="#0A66C2"
-                                            d="M20.45 20.45h-3.56v-5.58c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.45-2.13 2.94v5.68H9.35V8.99h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.46v6.29zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.56V8.99h3.56v11.46zM22.22 0H1.78C.8 0 0 .77 0 1.72v20.56C0 23.23.8 24 1.78 24h20.44C23.2 24 24 .77 24 1.72v20.56C24 23.23 23.2 24 22.22 24z"
-                                        />
-                                    </svg>
-                                </span>
-                                View LinkedIn Profile
-                            </a>
-                        )}
+                                <UserRound size={17} />
+                                View Profile
+                            </button>
+
+                            {selectedAlumni.linkedIn && (
+                                <a
+                                    href={selectedAlumni.linkedIn}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={styles["linkedin-button"]}
+                                >
+                                    <span className={styles["linkedin-icon"]}>
+                                        <svg
+                                            width="18"
+                                            height="18"
+                                            viewBox="0 0 24 24"
+                                            aria-hidden="true"
+                                        >
+                                            <path
+                                                fill="#0A66C2"
+                                                d="M20.45 20.45h-3.56v-5.58c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.45-2.13 2.94v5.68H9.35V8.99h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.46v6.29zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.56V8.99h3.56v11.46zM22.22 0H1.78C.8 0 0 .77 0 1.72v20.56C0 23.23.8 24 1.78 24h20.44C23.2 24 24 .77 24 1.72v20.56C24 23.23 23.2 24 22.22 24z"
+                                            />
+                                        </svg>
+                                    </span>
+                                    View LinkedIn Profile
+                                </a>
+                            )}
+                        </div>
                     </div>
                 </div>
             )}
