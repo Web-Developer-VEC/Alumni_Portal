@@ -144,27 +144,16 @@ export const getProfileByToken = async (
       return;
     }
 
-    // Combine all fields into a rich, comprehensive profile response
     const profileData = {
-      // Primary Identifiers
       id: user?._id?.toString() || profile?._id?.toString(),
-      _id: user?._id?.toString() || profile?._id?.toString(),
-      userId: user?._id?.toString() || "",
       email: targetEmail,
-
-      // Account & Status
-      name: user?.name || user?.displayName || profile?.fullName || "",
-      displayName: user?.displayName || profile?.fullName || user?.name || "",
       username: user?.username || "",
       role: user?.role || "ALUMNI",
       status: user?.status || "PENDING",
-      isActive: user?.isActive ?? true,
-      rejectReason: user?.rejectReason || "",
 
       // Personal Information
       fullName: profile?.fullName || user?.displayName || user?.name || "",
       profilePic: profile?.profilePic || user?.profilePic || "",
-      profilePhoto: profile?.profilePic || user?.profilePic || "",
       dateOfBirth: profile?.dateOfBirth || "",
       gender: profile?.gender || "",
       mobileNumber: profile?.mobileNumber || "",
@@ -189,21 +178,12 @@ export const getProfileByToken = async (
       workLocation: profile?.workLocation || "",
       officialEmail: profile?.officialEmail || "",
       linkedInUrl: profile?.linkedInUrl || "",
-
-      // Metadata
-      createdAt: user?.createdAt || profile?.createdAt,
-      updatedAt: user?.updatedAt || profile?.updatedAt,
-
-      // Raw Documents for client flexibility
-      user: user || null,
-      alumniProfile: profile || null,
     };
 
     res.status(200).json({
       success: true,
       message: "Profile details fetched successfully",
       data: profileData,
-      profile: profileData,
     });
   } catch (error) {
     console.error("getProfileByToken error:", error);

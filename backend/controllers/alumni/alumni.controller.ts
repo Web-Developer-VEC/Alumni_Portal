@@ -3,6 +3,7 @@ import path from "path";
 import alumniprofile from "../../models/alumniprofile.js";
 import User from "../../models/User.js";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
+import { notifyUsersByRole } from "../../utils/createNotification.js";
 import crypto from "crypto"; 
 
 export const completeProfile = async (req: Request, res: Response): Promise<void> => {
@@ -110,6 +111,19 @@ const hashedEmail = crypto.createHash("sha256").update(safeEmail).digest("hex").
     if (profile.profilePic) {
       baseUser.profilePic = profile.profilePic;
       await baseUser.save();
+    }
+
+    if (baseUser.status === "PENDING") {
+      await notifyUsersByRole("ADMIN", {
+        senderId: baseUser._id,
+        category: "approvals",
+        typeLabel: "Alumni Approval",
+        description: "requested alumni account approval.",
+        preview: fullName || email,
+        context: [programme, department, batch].filter(Boolean).join(" • "),
+        targetUrl: "/alumni-approval",
+        referenceId: baseUser._id,
+      });
     }
 
     res.status(200).json({ message: "Profile completed successfully", profile });

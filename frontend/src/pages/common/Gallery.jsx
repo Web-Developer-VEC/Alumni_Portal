@@ -10,6 +10,14 @@ import {
     Check,
 } from "lucide-react";
 import { useLocation } from "react-router-dom";
+import { toast } from "react-toastify";
+import {
+    getGalleries,
+    createGalleryApi,
+    addGalleryImagesApi,
+    deleteGalleriesApi,
+    deleteGalleryImagesApi,
+} from "../../api/gallery";
 import styles from "./Gallery.module.css";
 
 // =========================================================
@@ -137,14 +145,27 @@ const addCover = (album) => ({
     cover: album.photos[0]?.url || "",
 });
 
+const mapGalleryToAlbum = (gallery) => {
+    const photos = (gallery.images || []).map((img) => ({
+        id: img._id,
+        url: img.imageUrl,
+    }));
+    return {
+        id: gallery._id,
+        title: gallery.caption || "Untitled Gallery",
+        cover: photos[0]?.url || "",
+        photos,
+    };
+};
+
 const Gallery = () => {
     const location = useLocation();
 
     const isAdmin = location.pathname.startsWith("/admin");
 
-    const [albums, setAlbums] = useState(() =>
-        DUMMY_ALBUMS.map(addCover)
-    );
+    const [albums, setAlbums] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
 
     const [selectedAlbumId, setSelectedAlbumId] = useState(null);
     const [photoIndex, setPhotoIndex] = useState(null);
@@ -160,6 +181,28 @@ const Gallery = () => {
     const selectedAlbum = albums.find(
         (album) => album.id === selectedAlbumId
     );
+
+    useEffect(() => {
+        let mounted = true;
+        const loadGalleries = async () => {
+            try {
+                setLoading(true);
+                const res = await getGalleries();
+                if (!mounted) return;
+                const mapped = (res.galleries || []).map(mapGalleryToAlbum);
+                setAlbums(mapped);
+            } catch (err) {
+                console.error("Failed to load galleries:", err);
+                toast.error("Failed to load gallery albums.");
+            } finally {
+                if (mounted) setLoading(false);
+            }
+        };
+        loadGalleries();
+        return () => {
+            mounted = false;
+        };
+    }, []);
 
     // If the user leaves /admin, editing is automatically disabled.
     useEffect(() => {
@@ -246,35 +289,39 @@ const Gallery = () => {
     // DUMMY DELETE GALLERY
     // =========================================================
 
-    const deleteGallery = (album) => {
+    const deleteGallery = async (album) => {
         if (!isAdmin || !isEditMode) return;
 
         const confirmed = window.confirm(
-            `Delete "${album.title}" from this dummy gallery?`
+            `Delete "${album.title}" from the gallery?`
         );
 
         if (!confirmed) return;
 
-        setAlbums((current) =>
-            current.filter((item) => item.id !== album.id)
-        );
+        try {
+            await deleteGalleriesApi([album.id]);
+            setAlbums((current) =>
+                current.filter((item) => item.id !== album.id)
+            );
 
-        setSelectedPhotos((current) => {
-            const next = { ...current };
-            delete next[album.id];
-            return next;
-        });
+            setSelectedPhotos((current) => {
+                const next = { ...current };
+                delete next[album.id];
+                return next;
+            });
 
-        if (selectedAlbumId === album.id) {
-            closeAlbum();
+            if (selectedAlbumId === album.id) {
+                closeAlbum();
+            }
+            toast.success("Gallery deleted.");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to delete gallery."
+            );
         }
     };
 
-    // =========================================================
-    // DUMMY DELETE SELECTED PHOTOS
-    // =========================================================
-
-    const deleteSelectedPhotos = (album) => {
+    const deleteSelectedPhotos = async (album) => {
         if (!isAdmin || !isEditMode) return;
 
         const selected = selectedPhotos[album.id] || [];
@@ -284,51 +331,46 @@ const Gallery = () => {
         const confirmed = window.confirm(
             `Delete ${selected.length} selected image${
                 selected.length > 1 ? "s" : ""
-            } from this dummy gallery?`
+            } from "${album.title}"?`
         );
 
         if (!confirmed) return;
 
-        const remainingPhotos = album.photos.filter(
-            (photo) => !selected.includes(photo.id)
-        );
+        try {
+            const res = await deleteGalleryImagesApi(album.id, selected);
 
-        // If every image is deleted, remove the gallery card too.
-        if (remainingPhotos.length === 0) {
-            setAlbums((current) =>
-                current.filter((item) => item.id !== album.id)
-            );
+            if (res.galleryDeleted || !res.gallery) {
+                setAlbums((current) =>
+                    current.filter((item) => item.id !== album.id)
+                );
 
-            if (selectedAlbumId === album.id) {
-                closeAlbum();
+                if (selectedAlbumId === album.id) {
+                    closeAlbum();
+                }
+            } else {
+                const updatedAlbum = mapGalleryToAlbum(res.gallery);
+                setAlbums((current) =>
+                    current.map((item) =>
+                        item.id === album.id ? updatedAlbum : item
+                    )
+                );
             }
-        } else {
-            setAlbums((current) =>
-                current.map((item) =>
-                    item.id === album.id
-                        ? {
-                              ...item,
-                              photos: remainingPhotos,
-                              cover: remainingPhotos[0].url,
-                          }
-                        : item
-                )
+
+            setSelectedPhotos((current) => ({
+                ...current,
+                [album.id]: [],
+            }));
+
+            setPhotoIndex(null);
+            toast.success("Selected image(s) deleted.");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to delete images."
             );
         }
-
-        setSelectedPhotos((current) => ({
-            ...current,
-            [album.id]: [],
-        }));
-
-        setPhotoIndex(null);
     };
 
-    // =========================================================
-    // DUMMY INSERT IMAGES
-    // =========================================================
-
-    const handleInsertImages = (albumId, fileList) => {
+    const handleInsertImages = async (albumId, fileList) => {
         if (!isAdmin || !isEditMode || !fileList?.length) return;
 
         const files = Array.from(fileList).filter((file) =>
@@ -337,24 +379,23 @@ const Gallery = () => {
 
         if (!files.length) return;
 
-        const newPhotos = files.map((file, index) => ({
-            id: `local-photo-${Date.now()}-${index}`,
-            url: URL.createObjectURL(file),
-            local: true,
-        }));
-
-        setAlbums((current) =>
-            current.map((album) => {
-                if (album.id !== albumId) return album;
-
-                return {
-                    ...album,
-                    photos: [...album.photos, ...newPhotos],
-                    cover: album.cover || newPhotos[0].url,
-                };
-            })
-        );
-
+        try {
+            setSubmitting(true);
+            const res = await addGalleryImagesApi(albumId, files);
+            const updatedAlbum = mapGalleryToAlbum(res.gallery);
+            setAlbums((current) =>
+                current.map((album) =>
+                    album.id === albumId ? updatedAlbum : album
+                )
+            );
+            toast.success("Photos added to gallery.");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to upload photos."
+            );
+        } finally {
+            setSubmitting(false);
+        }
     };
 
     // =========================================================
@@ -394,31 +435,31 @@ const Gallery = () => {
         );
     };
 
-    const createGallery = () => {
-        if (!isAdmin || !isEditMode) return;
+    const createGallery = async () => {
+        if (!isAdmin || !isEditMode || submitting) return;
 
         if (!newGalleryImages.length) {
+            toast.warn("Please select at least one image.");
             return;
         }
 
-        const timestamp = Date.now();
-
-        const photos = newGalleryImages.map((file, index) => ({
-            id: `local-photo-${timestamp}-${index}`,
-            url: URL.createObjectURL(file),
-            local: true,
-        }));
-
-        const newAlbum = {
-            id: `local-gallery-${timestamp}`,
-            title: newGalleryTitle.trim() || "New Gallery",
-            cover: photos[0].url,
-            photos,
-            local: true,
-        };
-
-        setAlbums((current) => [...current, newAlbum]);
-        closeAddGallery();
+        try {
+            setSubmitting(true);
+            const res = await createGalleryApi(
+                newGalleryTitle.trim() || "New Gallery",
+                newGalleryImages
+            );
+            const createdAlbum = mapGalleryToAlbum(res.gallery);
+            setAlbums((current) => [createdAlbum, ...current]);
+            closeAddGallery();
+            toast.success("Gallery created successfully.");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to create gallery."
+            );
+        } finally {
+            setSubmitting(false);
+        }
     };
 
     // =========================================================
@@ -470,9 +511,32 @@ const Gallery = () => {
 
             {/* ALBUM GRID */}
             {albums.length === 0 ? (
-                <p className={styles["gallery-status"]}>
-                    No photos have been added yet.
-                </p>
+                <>
+                    <p className={styles["gallery-status"]}>
+                        {loading
+                            ? "Loading gallery..."
+                            : "No photos have been added yet."}
+                    </p>
+                    {isAdmin && !loading && (
+                        <div className={styles["gallery-grid"]}>
+                            <button
+                                type="button"
+                                className={styles["blank-gallery-card"]}
+                                onClick={() => {
+                                    setIsEditMode(true);
+                                    setNewGalleryTitle("");
+                                    setNewGalleryImages([]);
+                                    setShowAddGallery(true);
+                                }}
+                            >
+                                <div className={styles["blank-gallery-icon"]}>
+                                    <Plus size={28} />
+                                </div>
+                                <strong>Add New event</strong>
+                            </button>
+                        </div>
+                    )}
+                </>
             ) : (
                 <div className={styles["gallery-grid"]}>
                     {albums.map((album) => {

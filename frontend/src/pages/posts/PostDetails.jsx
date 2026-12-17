@@ -114,6 +114,8 @@ function mapPostToJob(p) {
     applyLabel: p.applyLabel,
     views: p.views || 0,
     likes: p.likes || 0,
+    recommendationScore: p.recommendationScore || 0,
+    recommendationReason: p.recommendationReason || "",
     comments: (p.comments || []).map((c) => {
       const u = c.user && typeof c.user === "object" ? c.user : {};
       return {
@@ -129,6 +131,9 @@ function mapPostToJob(p) {
 function usePosts() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -138,12 +143,17 @@ function usePosts() {
       try {
         setLoading(true);
         setError(null);
-        const res = await api.get("/posts/", { signal: controller.signal });
+        const res = await api.get("/posts/feed", {
+          params: { mode: "recommended", page: 1, limit: 10 },
+          signal: controller.signal,
+        });
         const data = res.data;
         const list = Array.isArray(data)
           ? data
           : data?.posts || data?.data || [];
         setJobs(list.map(mapPostToJob));
+        setPage(1);
+        setHasMore(Boolean(data?.hasMore));
       } catch (err) {
         if (err.code === "ERR_CANCELED" || err.name === "CanceledError") return;
         setError(
@@ -156,7 +166,41 @@ function usePosts() {
     return () => controller.abort();
   }, [reloadKey]);
 
-  return { jobs, loading, error, reload: () => setReloadKey((k) => k + 1) };
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    try {
+      setLoadingMore(true);
+      const res = await api.get("/posts/feed", {
+        params: { mode: "recommended", page: nextPage, limit: 10 },
+      });
+      const data = res.data;
+      const list = Array.isArray(data)
+        ? data
+        : data?.posts || data?.data || [];
+      setJobs((prev) => {
+        const seenIds = new Set(prev.map((j) => j.id));
+        const nextItems = list.map(mapPostToJob).filter((j) => !seenIds.has(j.id));
+        return [...prev, ...nextItems];
+      });
+      setPage(nextPage);
+      setHasMore(Boolean(data?.hasMore));
+    } catch (err) {
+      console.error("Failed to load more posts:", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  return {
+    jobs,
+    loading,
+    loadingMore,
+    hasMore,
+    loadMore,
+    error,
+    reload: () => setReloadKey((k) => k + 1),
+  };
 }
 
 const REPORT_REASONS = [
@@ -2554,7 +2598,23 @@ function FilterSidebar({
 /* -------------------------------------------------------------------------- */
 export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const navigate = useNavigate();
-  const { jobs, loading, error, reload } = usePosts();
+  const { jobs, loading, loadingMore, hasMore, loadMore, error, reload } = usePosts();
+  const loadMoreRef = useRef(null);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingMore) {
+          loadMore();
+        }
+      },
+      { rootMargin: "250px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadMore]);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("relevant");
 
@@ -2678,8 +2738,11 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     });
 
     if (sort === "relevant")
-      list = [...list].sort(
-        (a, b) => relevanceScore(b, q) - relevanceScore(a, q),
+      list = [...list].sort((a, b) =>
+        q
+          ? relevanceScore(b, q) - relevanceScore(a, q)
+          : (b.recommendationScore || 0) - (a.recommendationScore || 0) ||
+            relevanceScore(b, q) - relevanceScore(a, q),
       );
     if (sort === "recent")
       list = [...list].sort((a, b) => b.createdTs - a.createdTs);
@@ -2911,6 +2974,20 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                       showToast={showToast}
                     />
                   ))}
+                  {hasMore && (
+                    <div
+                      ref={loadMoreRef}
+                      style={{
+                        display: "flex",
+                        justifyContent: "center",
+                        padding: "16px 0",
+                        color: "#6b7280",
+                        fontSize: "14px",
+                      }}
+                    >
+                      {loadingMore ? "Loading more posts..." : ""}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -1,8 +1,10 @@
 import { type Request, type Response } from "express";
 import { Types, type HydratedDocument } from "mongoose";
+import jwt from "jsonwebtoken";
 
 import Post from "../../models/post.js";
 import User, { type IUser } from "../../models/User.js";
+import { notifyUser } from "../../utils/createNotification.js";
 
 const MAX_COMMENT_LENGTH = 500;
 const USER_FIELDS = "name displayName username email profilePic";
@@ -29,6 +31,33 @@ const resolveUser = async (
   res: Response
 ): Promise<HydratedDocument<IUser> | null> => {
   const { email, Userrole } = req.body ?? {};
+
+  // Allow JWT Bearer token fallback when email/Userrole are not in body
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.split(" ")[1]
+    : undefined;
+  if ((!email || !Userrole) && bearerToken) {
+    try {
+      const decoded = jwt.verify(
+        bearerToken,
+        process.env.JWT_SECRET || "alumni_portal_jwt_secret"
+      ) as { id?: string; email?: string };
+      const user = decoded.id
+        ? await User.findById(decoded.id)
+        : decoded.email
+          ? await User.findOne({ email: decoded.email.toLowerCase() })
+          : null;
+      if (!user) {
+        res.status(404).json({ message: "User not found in database" });
+        return null;
+      }
+      return user;
+    } catch {
+      res.status(401).json({ message: "Invalid or expired token" });
+      return null;
+    }
+  }
 
   if (
     typeof email !== "string" ||
@@ -109,7 +138,25 @@ export const toggleLike = async (
       isLiked = false;
     }
 
-    const post = await Post.findById(postId).select("likes");
+    const post = await Post.findById(postId).select("likes author title");
+
+    if (isLiked && post?.author && String(post.author) !== String(user._id)) {
+      const authorUser = await User.findById(post.author).select("role").lean<{ role: IUser["role"] }>();
+      if (authorUser) {
+        await notifyUser({
+          recipientId: post.author,
+          recipientRole: authorUser.role,
+          senderId: user._id,
+          category: "likes",
+          typeLabel: "Like",
+          description: "liked your post.",
+          preview: post.title,
+          context: "Post response",
+          targetUrl: "",
+          referenceId: post._id,
+        });
+      }
+    }
 
     res.status(200).json({
       success: true,
@@ -146,16 +193,34 @@ export const likePost = async (
     const user = await resolveUser(req, res);
     if (!user) return;
 
-    await Post.updateOne(
+    const likeRes = await Post.updateOne(
       { _id: postId, likedBy: { $ne: user._id } },
       { $addToSet: { likedBy: user._id }, $inc: { likes: 1 } }
     );
 
-    const post = await Post.findById(postId).select("likes");
+    const post = await Post.findById(postId).select("likes author title");
 
     if (!post) {
       res.status(404).json({ message: "Post not found" });
       return;
+    }
+
+    if (likeRes.modifiedCount > 0 && post.author && String(post.author) !== String(user._id)) {
+      const authorUser = await User.findById(post.author).select("role").lean<{ role: IUser["role"] }>();
+      if (authorUser) {
+        await notifyUser({
+          recipientId: post.author,
+          recipientRole: authorUser.role,
+          senderId: user._id,
+          category: "likes",
+          typeLabel: "Like",
+          description: "liked your post.",
+          preview: post.title,
+          context: "Post response",
+          targetUrl: "",
+          referenceId: post._id,
+        });
+      }
     }
 
     res.status(200).json({
@@ -274,6 +339,24 @@ export const addComment = async (
 
     // Newly added comment is the last item
     const comment = post.comments[post.comments.length - 1];
+
+    if (post.author && String(post.author) !== String(user._id)) {
+      const authorUser = await User.findById(post.author).select("role").lean<{ role: IUser["role"] }>();
+      if (authorUser) {
+        await notifyUser({
+          recipientId: post.author,
+          recipientRole: authorUser.role,
+          senderId: user._id,
+          category: "comments",
+          typeLabel: "Comment",
+          description: "commented on your post:",
+          preview: text,
+          context: post.title ? `On: ${post.title}` : "Post response",
+          targetUrl: "",
+          referenceId: post._id,
+        });
+      }
+    }
 
     res.status(201).json({
       success: true,
@@ -398,6 +481,55 @@ export const deleteComment = async (
 
     res.status(500).json({
       message: "Internal server error while deleting comment",
+    });
+  }
+};
+
+// =============================================
+// SHARE POST  (POST /share or POST /:postId/share)
+// body: { postId, email?, Userrole? } (or Bearer token)
+// =============================================
+
+export const sharePost = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const postId = String(req.params.postId || req.body?.postId || "");
+
+    if (!isValidId(postId)) {
+      res.status(400).json({ message: "Valid postId is required" });
+      return;
+    }
+
+    const user = await resolveUser(req, res);
+    if (!user) return;
+
+    const updated = await Post.findByIdAndUpdate(
+      postId,
+      {
+        $inc: { shares: 1 },
+        $addToSet: { sharedBy: user._id },
+      },
+      { new: true }
+    ).select("shares sharedBy");
+
+    if (!updated) {
+      res.status(404).json({ message: "Post not found" });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Post shared",
+      postId,
+      shares: updated.shares,
+    });
+  } catch (error) {
+    console.error("Share post error:", error);
+
+    res.status(500).json({
+      message: "Internal server error while sharing post",
     });
   }
 };

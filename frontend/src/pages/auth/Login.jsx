@@ -185,8 +185,9 @@ function Login() {
         // Google login successful
         if (token) {
             try {
-                // Decode JWT payload
-                const payload = JSON.parse(atob(token.split(".")[1]));
+                // Decode JWT payload (base64url -> base64)
+                const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+                const payload = JSON.parse(atob(base64));
 
                 const role = (payload.role || "").toUpperCase();
 

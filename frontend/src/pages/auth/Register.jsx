@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Mail, Eye, EyeOff, Clock, Check, X } from "lucide-react";
 import styles from "./Register.module.css";
 import { useLocation } from "react-router-dom";
-import ThemeDropdown from "../../components/common/ThemeDropdown";
+import ThemeDropdown from "../../components/common/ThemeDropDown.jsx";
 
 const API_BASE_URL = "http://localhost:5000";
 const steps = ["Email & OTP", "Password", "Details"];

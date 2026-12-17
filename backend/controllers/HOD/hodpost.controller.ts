@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import path from "path";
 import PrePost from "../../models/prePost.js";
+import { notifyUsersByRole } from "../../utils/createNotification.js";
 import Post from "../../models/post.js";
 import Event from "../../models/event.js";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
@@ -120,6 +121,17 @@ export const approvePost = async (req: Request, res: Response): Promise<void> =>
 
     // 5. Populate author info for the response
     await newPost.populate("author", "name email photo displayName");
+
+    await notifyUsersByRole("STUDENT", {
+      senderId: prePost.author,
+      category: "posts",
+      typeLabel: "New Post",
+      description: "published a new post:",
+      preview: newPost.title,
+      context: "Alumni Portal Feed",
+      targetUrl: "",
+      referenceId: newPost._id,
+    });
 
     res.status(200).json({
       success: true,

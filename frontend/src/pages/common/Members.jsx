@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import ThemeDropDown from "../../components/common/ThemeDropDown";
 import { getAlumniMembers } from "../../api/alumni";
 import {
@@ -21,6 +21,8 @@ import styles from "./Members.module.css";
 
 function Members() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const location = useLocation();
     const [alumniList, setAlumniList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [imageErrors, setImageErrors] = useState({});
@@ -39,13 +41,17 @@ function Members() {
     const [selectedIndustry, setSelectedIndustry] = useState("All");
     const [selectedRole, setSelectedRole] = useState("All");
     const [selectedSkill, setSelectedSkill] = useState("All");
+    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const loadMoreRef = useRef(null);
 
     useEffect(() => {
         let isMounted = true;
         const fetchMembers = async () => {
             try {
                 setLoading(true);
-                const res = await getAlumniMembers();
+                const res = await getAlumniMembers({ page: 1, limit: 12 });
                 if (isMounted) {
                     const list = Array.isArray(res?.data)
                         ? res.data
@@ -53,6 +59,8 @@ function Members() {
                         ? res
                         : [];
                     setAlumniList(list || []);
+                    setPage(1);
+                    setHasMore(Boolean(res?.hasMore));
                 }
             } catch (err) {
                 console.error("Failed to fetch alumni members:", err);
@@ -71,6 +79,78 @@ function Members() {
             isMounted = false;
         };
     }, []);
+
+    const loadMoreAlumni = async () => {
+        if (loadingMore || !hasMore) return;
+        const nextPage = page + 1;
+        try {
+            setLoadingMore(true);
+            const res = await getAlumniMembers({ page: nextPage, limit: 12 });
+            const list = Array.isArray(res?.data)
+                ? res.data
+                : Array.isArray(res)
+                ? res
+                : [];
+            setAlumniList((prev) => {
+                const seen = new Set(prev.map((a) => a.id || a._id));
+                const fresh = list.filter((a) => !seen.has(a.id || a._id));
+                return [...prev, ...fresh];
+            });
+            setPage(nextPage);
+            setHasMore(Boolean(res?.hasMore));
+        } catch (err) {
+            console.error("Failed to load more alumni:", err);
+        } finally {
+            setLoadingMore(false);
+        }
+    };
+
+    useEffect(() => {
+        const el = loadMoreRef.current;
+        if (!el || !hasMore) return;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting && !loadingMore) {
+                    loadMoreAlumni();
+                }
+            },
+            { rootMargin: "250px" }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [hasMore, loadingMore, page]);
+
+    useEffect(() => {
+        if (!alumniList.length) return;
+        const targetEmail = (
+            searchParams.get("email") ||
+            location.state?.openProfile?.email ||
+            ""
+        )
+            .toLowerCase()
+            .trim();
+        const targetName = (
+            searchParams.get("name") ||
+            location.state?.openProfile?.name ||
+            ""
+        )
+            .toLowerCase()
+            .trim();
+
+        if (!targetEmail && !targetName) return;
+
+        const match = alumniList.find((al) => {
+            const alEmail = (al.email || "").toLowerCase().trim();
+            const alName = (al.fullName || al.name || "").toLowerCase().trim();
+            if (targetEmail && alEmail === targetEmail) return true;
+            if (targetName && alName === targetName) return true;
+            return false;
+        });
+
+        if (match) {
+            setSelectedAlumni(match);
+        }
+    }, [alumniList, searchParams, location.state]);
 
     const locationOptions = useMemo(() => {
         const locations = new Set();
@@ -529,6 +609,21 @@ function Members() {
                     })
                 )}
             </div>
+
+            {hasMore && (
+                <div
+                    ref={loadMoreRef}
+                    style={{
+                        display: "flex",
+                        justifyContent: "center",
+                        padding: "20px 0",
+                        color: "#6b7280",
+                        fontSize: "14px",
+                    }}
+                >
+                    {loadingMore ? "Loading more alumni..." : ""}
+                </div>
+            )}
 
             {/* =========================
                 MEMBER DETAILS MODAL
