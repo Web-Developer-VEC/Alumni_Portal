@@ -828,6 +828,19 @@ function Login() {
                                 <span>LOGIN</span>
                             </button>
 
+                            <div
+                                className={styles["signup-reference"]}
+                                style={{ marginTop: "14px", marginBottom: 0 }}
+                            >
+                                <span>New user?</span>
+                                <button
+                                    type="button"
+                                    onClick={() => navigate("/register")}
+                                >
+                                    Sign up
+                                </button>
+                            </div>
+
                         </form>
                         {/* FOOTER */}
 
