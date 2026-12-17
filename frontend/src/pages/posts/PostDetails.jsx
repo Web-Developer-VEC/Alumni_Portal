@@ -1466,6 +1466,48 @@ function ImageLightbox({ images, index, onChange, onClose, alt }) {
   );
 }
 
+function ExpandableDescription({ text }) {
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const pRef = useRef(null);
+
+  useEffect(() => {
+    const check = () => {
+      const el = pRef.current;
+      if (!el || expanded) return;
+      setCanExpand(el.scrollHeight > el.clientHeight + 2);
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [text, expanded]);
+
+  if (!text) return null;
+
+  return (
+    <>
+      <p
+        ref={pRef}
+        className={cx(
+          styles.descriptionText,
+          !expanded && styles.descriptionClamped,
+        )}
+      >
+        {text}
+      </p>
+      {(canExpand || expanded) && (
+        <button
+          type="button"
+          className={styles.readMoreBtn}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? "Show less" : "Read more"}
+        </button>
+      )}
+    </>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Job card                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -1769,10 +1811,18 @@ function JobCard({ job, conversations, onReport, showToast }) {
 
       {!job.pdf && currentImage && (
         <div className={styles.heroBottomBar}>
-          <div>
-            <div className={styles.heroCompanyLabel}>{job.company}</div>
-            <h2 className={styles.heroRoleHeading}>{job.role}</h2>
-          </div>
+          {job.company && (
+            <div className={styles.heroInfoBox}>
+              <span className={styles.heroCompanyLabel}>Company Name</span>
+              <strong className={styles.heroRoleHeading}>{job.company}</strong>
+            </div>
+          )}
+          {job.role && (
+            <div className={styles.heroInfoBox}>
+              <span className={styles.heroCompanyLabel}>Job Role</span>
+              <strong className={styles.heroRoleHeading}>{job.role}</strong>
+            </div>
+          )}
           {(job.directReferral || job.highVolumeReferrals) && (
             <div className={styles.heroReferralPill}>
               <Icon
@@ -1839,9 +1889,7 @@ function JobCard({ job, conversations, onReport, showToast }) {
           </div>
         )}
 
-        {job.description && (
-          <p className={styles.descriptionText}>{job.description}</p>
-        )}
+        {job.description && <ExpandableDescription text={job.description} />}
 
         {job.tags?.length > 0 && (
           <div className={styles.tagsRow}>

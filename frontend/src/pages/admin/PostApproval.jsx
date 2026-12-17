@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
     ArrowRight,
@@ -489,7 +489,7 @@ const AdminHomeStylePostCard = ({ post, onApprove, onReject, disabled }) => {
                 </div>
             </div>
 
-            {/* Media / Hero Banner (matches Home Page fixed white container) */}
+            {/* Media / Hero Banner (matches Home Page image container) */}
             {post.pdf ? (
                 <div className={postStyles.pdfWrap}>
                     <div className={postStyles.pdfBar}>
@@ -546,8 +546,6 @@ const AdminHomeStylePostCard = ({ post, onApprove, onReject, disabled }) => {
                         </div>
                     )}
 
-                    <div className={postStyles.heroOverlay} />
-
                     {hasMultiple && (
                         <>
                             <span className={postStyles.imgCount}>
@@ -586,7 +584,52 @@ const AdminHomeStylePostCard = ({ post, onApprove, onReject, disabled }) => {
                             </div>
                         </>
                     )}
+                </div>
+            )}
 
+            {/* Company Name & Job Role boxes below image (matches Home Page) */}
+            {!post.pdf && currentImage && (
+                <div className={postStyles.heroBottomBar}>
+                    {post.company && (
+                        <div className={postStyles.heroInfoBox}>
+                            <span className={postStyles.heroCompanyLabel}>
+                                Company Name
+                            </span>
+                            <strong className={postStyles.heroRoleHeading}>
+                                {post.company}
+                            </strong>
+                        </div>
+                    )}
+                    {post.role && (
+                        <div className={postStyles.heroInfoBox}>
+                            <span className={postStyles.heroCompanyLabel}>
+                                Job Role
+                            </span>
+                            <strong className={postStyles.heroRoleHeading}>
+                                {post.role}
+                            </strong>
+                        </div>
+                    )}
+                    {(post.directReferral || post.highVolumeReferrals) && (
+                        <div className={postStyles.heroReferralPill}>
+                            <UserRoundCheck
+                                size={14}
+                                className={postStyles.heroReferralIcon}
+                            />
+                            <span>
+                                {post.directReferral ||
+                                    "Velammal Exclusive Priority"}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Body (matches Home Page JobCard) */}
+            <div className={postStyles.cardBody}>
+                {(post.type ||
+                    post.freshers ||
+                    post.referralAvailable) && (
                     <div className={postStyles.heroBadges}>
                         {post.type && (
                             <span className={postStyles.badge}>
@@ -608,33 +651,7 @@ const AdminHomeStylePostCard = ({ post, onApprove, onReject, disabled }) => {
                             </span>
                         )}
                     </div>
-
-                    <div className={postStyles.heroBottomBar}>
-                        <div className={postStyles.heroBottomLeft}>
-                            {post.company && (
-                                <p className={postStyles.heroCompanyLabel}>
-                                    {post.company}
-                                </p>
-                            )}
-                            <h2 className={postStyles.heroRoleHeading}>
-                                {post.role}
-                            </h2>
-                        </div>
-                        {post.directReferral && (
-                            <div className={postStyles.heroReferralPill}>
-                                <UserRoundCheck
-                                    size={14}
-                                    className={postStyles.heroReferralIcon}
-                                />
-                                <span>{post.directReferral}</span>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            )}
-
-            {/* Body (matches Home Page JobCard) */}
-            <div className={postStyles.cardBody}>
+                )}
                 {post.pledge && (
                     <div className={postStyles.pledgeBox}>
                         <UserRoundCheck
@@ -646,9 +663,7 @@ const AdminHomeStylePostCard = ({ post, onApprove, onReject, disabled }) => {
                 )}
 
                 {post.description && (
-                    <p className={postStyles.descriptionText}>
-                        {post.description}
-                    </p>
+                    <ExpandableDescription text={post.description} />
                 )}
 
                 {post.tags?.length > 0 && (
@@ -792,6 +807,47 @@ const AdminHomeStylePostCard = ({ post, onApprove, onReject, disabled }) => {
                     document.body
                 )}
         </article>
+    );
+};
+
+const ExpandableDescription = ({ text }) => {
+    const [expanded, setExpanded] = useState(false);
+    const [canExpand, setCanExpand] = useState(false);
+    const pRef = useRef(null);
+
+    useEffect(() => {
+        const check = () => {
+            const el = pRef.current;
+            if (!el || expanded) return;
+            setCanExpand(el.scrollHeight > el.clientHeight + 2);
+        };
+        check();
+        window.addEventListener("resize", check);
+        return () => window.removeEventListener("resize", check);
+    }, [text, expanded]);
+
+    if (!text) return null;
+
+    return (
+        <>
+            <p
+                ref={pRef}
+                className={`${postStyles.descriptionText} ${
+                    !expanded ? postStyles.descriptionClamped : ""
+                }`}
+            >
+                {text}
+            </p>
+            {(canExpand || expanded) && (
+                <button
+                    type="button"
+                    className={postStyles.readMoreBtn}
+                    onClick={() => setExpanded((v) => !v)}
+                >
+                    {expanded ? "Show less" : "Read more"}
+                </button>
+            )}
+        </>
     );
 };
 
