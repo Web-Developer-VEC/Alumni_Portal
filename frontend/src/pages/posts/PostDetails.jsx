@@ -35,6 +35,7 @@ const absUrl = (u) => {
 };
 
 const isPdfUrl = (u) => /\.pdf(\?.*)?$/i.test(u || "");
+const isDocUrl = (u) => /\.(pdf|docx?|pptx?|xlsx?|txt)(\?.*)?$/i.test(u || "");
 
 const formatDate = (d) => {
   if (!d) return null;
@@ -64,6 +65,7 @@ const mapAuthor = (author) => {
   const a = author && typeof author === "object" ? author : {};
   return {
     id: a._id || (typeof author === "string" ? author : undefined),
+    email: a.email || "",
     name: a.name || a.fullName || a.username || "Alumni",
     batch:
       a.batch ||
@@ -76,8 +78,8 @@ const mapAuthor = (author) => {
 
 function mapPostToJob(p) {
   const files = (p.fileUrls || []).map(absUrl).filter(Boolean);
-  const pdf = files.find(isPdfUrl);
-  const images = files.filter((f) => !isPdfUrl(f)); // all images, not just the first
+  const pdf = files.find(isDocUrl);
+  const images = files.filter((f) => !isDocUrl(f)); // all images, not just the first
   const role = p.role || p.title;
   const company = p.company || p.title;
 
@@ -1179,13 +1181,20 @@ function PdfLightbox({
         </button>
       </div>
       <div className={styles.pdfLightboxBody}>
-        <PdfStage
-          pdf={pdf}
-          error={error}
-          page={page}
-          numPages={numPages}
-          onGo={onGo}
-          className={styles.pdfStageFull}
+        <iframe
+          src={
+            isPdfUrl(src)
+              ? `${src}#toolbar=1&navpanes=0`
+              : `https://docs.google.com/gview?url=${encodeURIComponent(src)}&embedded=true`
+          }
+          title={title}
+          style={{
+            width: "100%",
+            height: "100%",
+            minHeight: "82vh",
+            border: "none",
+            background: "#ffffff",
+          }}
         />
       </div>
     </div>,
@@ -1194,85 +1203,32 @@ function PdfLightbox({
 }
 
 function PdfViewer({ src, title }) {
-  const [pdf, setPdf] = useState(null);
-  const [numPages, setNumPages] = useState(0);
-  const [page, setPage] = useState(1);
-  const [ratio, setRatio] = useState(4 / 3);
-  const [error, setError] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    let task = null;
-    const controller = new AbortController();
-
-    (async () => {
-      try {
-        setError(false);
-        // Plain cross-origin GET: no cookies, no Authorization header (the
-        // axios instance adds a Bearer token, which S3 rejects and which also
-        // forces a CORS preflight).
-        const res = await fetch(src, {
-          mode: "cors",
-          credentials: "omit",
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buffer = await res.arrayBuffer();
-        if (cancelled) return;
-
-        task = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-        const doc = await task.promise;
-        const first = await doc.getPage(1);
-        if (cancelled) return;
-
-        const vp = first.getViewport({ scale: 1 });
-        setRatio(vp.width / vp.height);
-        setNumPages(doc.numPages);
-        setPdf(doc);
-      } catch (err) {
-        if (cancelled || err?.name === "AbortError") return;
-        console.error(
-          "PDF load failed:",
-          src,
-          err,
-          "\nIf this says 'Failed to fetch', the S3 bucket is missing a CORS rule for this origin.",
-        );
-        setError(true);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      task?.destroy();
-    };
-  }, [src]);
-
-  const go = (d) => setPage((p) => Math.min(numPages || 1, Math.max(1, p + d)));
+  const viewerSrc = isPdfUrl(src)
+    ? `${src}#toolbar=1&navpanes=0`
+    : `https://docs.google.com/gview?url=${encodeURIComponent(src)}&embedded=true`;
 
   return (
     <div className={styles.pdfWrap}>
-      <PdfStage
-        pdf={pdf}
-        error={error}
-        page={page}
-        numPages={numPages}
-        onGo={go}
-        style={{ aspectRatio: ratio }}
+      <iframe
+        src={viewerSrc}
+        title={title}
+        style={{
+          width: "100%",
+          height: "460px",
+          border: "none",
+          display: "block",
+          background: "#ffffff",
+        }}
       />
       <div className={styles.pdfBar}>
         <span className={styles.pdfTitle}>{title}</span>
-        {numPages > 0 && (
-          <span className={styles.pdfCount}>
-            {page} / {numPages}
-          </span>
-        )}
         <a
           href={src}
           download
           className={styles.pdfIconBtn}
-          aria-label="Download PDF"
+          aria-label="Download Document"
         >
           <Icon name="download" className={styles.icon18} />
         </a>
@@ -1289,11 +1245,11 @@ function PdfViewer({ src, title }) {
         <PdfLightbox
           title={title}
           src={src}
-          pdf={pdf}
-          error={error}
-          page={page}
-          numPages={numPages}
-          onGo={go}
+          pdf={null}
+          error={false}
+          page={1}
+          numPages={1}
+          onGo={() => {}}
           onClose={() => setExpanded(false)}
         />
       )}
@@ -1829,7 +1785,7 @@ function JobCard({ job, conversations, onReport, showToast }) {
           src={job.pdf.url}
           title={job.pdf.title || `${job.role} · ${job.company}`}
         />
-      ) : (
+      ) : currentImage ? (
         <div
           className={cx(
             styles.heroBanner,
@@ -1849,42 +1805,30 @@ function JobCard({ job, conversations, onReport, showToast }) {
             }
           }}
         >
-          {currentImage ? (
-            <img
-              key={currentImage}
-              src={currentImage}
-              alt={`${job.company} workplace`}
-              loading="lazy"
-              onClick={() => {
-                if (swipedRef.current) {
-                  swipedRef.current = false;
-                  return;
-                }
-                setLightboxOpen(true);
-              }}
-              onLoad={(e) => {
-                const { naturalWidth, naturalHeight } = e.currentTarget;
-                setPortrait(naturalHeight > naturalWidth);
-                setRatioClass(
-                  detectStandardRatioClass(naturalWidth, naturalHeight),
-                );
-              }}
-              className={cx(
-                styles.heroImg,
-                portrait && styles.heroImgContain,
-              )}
-            />
-          ) : (
-            <div className={styles.heroGradientBg}>
-              <div className={styles.heroGradientTextWrap}>
-                <span className={styles.heroTypeLabel}>
-                  {job.type ? `${job.type} Program` : "Opportunity"}
-                </span>
-                <h2 className={styles.heroRoleTitle}>{job.role}</h2>
-              </div>
-              <div className={styles.heroMonogram}>{initials(job.company)}</div>
-            </div>
-          )}
+          <img
+            key={currentImage}
+            src={currentImage}
+            alt={`${job.company} workplace`}
+            loading="lazy"
+            onClick={() => {
+              if (swipedRef.current) {
+                swipedRef.current = false;
+                return;
+              }
+              setLightboxOpen(true);
+            }}
+            onLoad={(e) => {
+              const { naturalWidth, naturalHeight } = e.currentTarget;
+              setPortrait(naturalHeight > naturalWidth);
+              setRatioClass(
+                detectStandardRatioClass(naturalWidth, naturalHeight),
+              );
+            }}
+            className={cx(
+              styles.heroImg,
+              portrait && styles.heroImgContain,
+            )}
+          />
           <div
             className={styles.heroOverlay}
             style={fullImage ? { display: "none" } : undefined}
@@ -1912,9 +1856,9 @@ function JobCard({ job, conversations, onReport, showToast }) {
             </>
           )}
         </div>
-      )}
+      ) : null}
 
-      {!job.pdf && currentImage && (
+      {!job.pdf && (job.company || job.role) && (
         <div className={styles.heroBottomBar}>
           {job.company && (
             <div className={styles.heroInfoBox}>
@@ -2776,7 +2720,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const [sort, setSort] = useState("relevant");
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const isMobile = useMediaQuery("(max-width: 1023px)");
+  const isMobile = useMediaQuery("(max-width: 767px)");
   const [filters, setFilters] = useState(EMPTY_FILTERS); // applied
   const [draft, setDraft] = useState(EMPTY_FILTERS); // mobile, until Apply
 
@@ -3033,19 +2977,6 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                 </div>
               </div>
 
-              {filtersOpen && !isMobile && (
-                <div className={styles.leftFilterWrap}>
-                  <FilterSidebar
-                    jobs={jobs}
-                    value={filters}
-                    onChange={setFilters}
-                    onReset={resetPanel}
-                    onClose={() => setFiltersOpen(false)}
-                    onApply={applyFilters}
-                    isMobile={false}
-                  />
-                </div>
-              )}
             </aside>
 
             {/* RIGHT COLUMN: Start a Post + Controls + Posts Feed */}
@@ -3105,14 +3036,39 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                 />
               )}
 
-              <Controls
-                search={search}
-                setSearch={setSearch}
-                sort={sort}
-                setSort={setSort}
-                onOpenFilters={openFilters}
-                activeCount={countActive(filters)}
-              />
+              <div style={{ position: "sticky", top: "5rem", zIndex: 40 }}>
+                <Controls
+                  search={search}
+                  setSearch={setSearch}
+                  sort={sort}
+                  setSort={setSort}
+                  onOpenFilters={openFilters}
+                  activeCount={countActive(filters)}
+                />
+
+                {filtersOpen && !isMobile && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: "-40px",
+                      maxWidth: "calc(100vw - 32px)",
+                      marginTop: "8px",
+                      zIndex: 40,
+                    }}
+                  >
+                    <FilterSidebar
+                      jobs={jobs}
+                      value={filters}
+                      onChange={setFilters}
+                      onReset={resetPanel}
+                      onClose={() => setFiltersOpen(false)}
+                      onApply={applyFilters}
+                      isMobile={false}
+                    />
+                  </div>
+                )}
+              </div>
 
               {loading ? (
                 <LoadingState />
@@ -3158,3 +3114,5 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     </div>
   );
 }
+
+export { FontStyles, JobCard, usePosts, useToast, absUrl, initials };

@@ -1,6 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 
 import {
   UserRound,
@@ -21,10 +21,24 @@ import {
   Link as LinkIcon,
   Clock,
   ChevronRight,
+  ArrowLeft,
+  CheckCircle2,
+  ExternalLink,
 } from "lucide-react";
 
 import styles from "./Profile.module.css";
+import postStyles from "../posts/post.module.css";
 import api from "../../api/api";
+import ThemeDropdown from "../../components/common/ThemeDropDown";
+import { getAlumniMemberById, getAlumniMembers } from "../../api/alumni";
+import {
+  FontStyles,
+  JobCard,
+  usePosts,
+  useToast,
+  absUrl,
+  initials as getMemberInitials,
+} from "../posts/PostDetails";
 
 const PROFILE_API = "/general/profile";
 
@@ -300,8 +314,7 @@ const ADMIN_NAVIGATION = [
    PROFILE COMPONENT
 ========================================================= */
 
-const Profile = () => {
-  const navigate = useNavigate();
+const OwnProfileView = () => {
   const sessionUser = useMemo(() => getSessionUser(), []);
 
   const role = String(sessionUser?.role || "STUDENT").toUpperCase();
@@ -579,10 +592,18 @@ const Profile = () => {
       type = "text",
       multiline = false,
       readOnly = false,
+      selectOptions = null,
+      dropdownIcon = null,
     } = options;
 
     const value = formData?.[section]?.[field] ?? "";
     const editable = editing && !readOnly;
+    const normalizedDropdownValue =
+      Array.isArray(selectOptions) && value
+        ? selectOptions.find(
+            (opt) => opt.toLowerCase() === String(value).trim().toLowerCase()
+          ) || value
+        : value;
 
     return (
       <div
@@ -594,40 +615,50 @@ const Profile = () => {
           {required && <span className={styles.required}>*</span>}
         </label>
 
-        <div className={styles.fieldBox}>
-          <span className={styles.fieldIcon}>{icon}</span>
+        {editable && Array.isArray(selectOptions) ? (
+          <ThemeDropdown
+            icon={dropdownIcon}
+            value={normalizedDropdownValue}
+            options={selectOptions}
+            placeholder={`Select ${label.toLowerCase()}`}
+            onChange={(selected) => handleChange(section, field, selected)}
+          />
+        ) : (
+          <div className={styles.fieldBox}>
+            <span className={styles.fieldIcon}>{icon}</span>
 
-          {editable ? (
-            multiline ? (
-              <textarea
-                className={styles.fieldInput}
-                value={value}
-                placeholder={`Enter ${label.toLowerCase()}`}
-                onChange={(event) =>
-                  handleChange(section, field, event.target.value)
-                }
-              />
+            {editable ? (
+              multiline ? (
+                <textarea
+                  className={styles.fieldInput}
+                  value={value}
+                  placeholder={`Enter ${label.toLowerCase()}`}
+                  onChange={(event) =>
+                    handleChange(section, field, event.target.value)
+                  }
+                />
+              ) : (
+                <input
+                  className={styles.fieldInput}
+                  type={type}
+                  value={value}
+                  placeholder={`Enter ${label.toLowerCase()}`}
+                  onChange={(event) =>
+                    handleChange(section, field, event.target.value)
+                  }
+                />
+              )
             ) : (
-              <input
-                className={styles.fieldInput}
-                type={type}
-                value={value}
-                placeholder={`Enter ${label.toLowerCase()}`}
-                onChange={(event) =>
-                  handleChange(section, field, event.target.value)
-                }
-              />
-            )
-          ) : (
-            <span
-              className={`${styles.fieldValue} ${
-                !value ? styles.emptyValue : ""
-              }`}
-            >
-              {value || "Not provided"}
-            </span>
-          )}
-        </div>
+              <span
+                className={`${styles.fieldValue} ${
+                  !value ? styles.emptyValue : ""
+                }`}
+              >
+                {value || "Not provided"}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -678,7 +709,11 @@ const Profile = () => {
               "personal",
               "gender",
               "Gender",
-              <VenusAndMars />
+              <VenusAndMars />,
+              {
+                selectOptions: ["Male", "Female"],
+                dropdownIcon: VenusAndMars,
+              }
             )}
           </>
         )}
@@ -1114,6 +1149,380 @@ const Profile = () => {
       </div>
     </div>
   );
+};
+
+/* =========================================================
+   MEMBER PROFILE VIEW (TWO-COLUMN LAYOUT)
+========================================================= */
+
+const MemberProfileView = ({ memberId }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const initialMember = location.state?.member || null;
+
+  const [member, setMember] = useState(initialMember);
+  const [memberLoading, setMemberLoading] = useState(!initialMember);
+  const [memberError, setMemberError] = useState("");
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const {
+    jobs,
+    loading: postsLoading,
+    error: postsError,
+    reload: reloadPosts,
+  } = usePosts();
+  const { showToast, Toast } = useToast();
+
+  useEffect(() => {
+    let active = true;
+    setAvatarFailed(false);
+
+    (async () => {
+      try {
+        if (!initialMember) setMemberLoading(true);
+        setMemberError("");
+
+        const [byIdRes, allRes] = await Promise.allSettled([
+          getAlumniMemberById(memberId),
+          getAlumniMembers(),
+        ]);
+
+        if (!active) return;
+
+        const rawById =
+          byIdRes.status === "fulfilled"
+            ? byIdRes.value?.data || byIdRes.value
+            : null;
+
+        const allList =
+          allRes.status === "fulfilled"
+            ? Array.isArray(allRes.value?.data)
+              ? allRes.value.data
+              : Array.isArray(allRes.value)
+                ? allRes.value
+                : []
+            : [];
+
+        const enrichedMatch = allList.find(
+          (item) => String(item.id || item._id) === String(memberId)
+        );
+
+        const merged =
+          rawById || enrichedMatch
+            ? { ...(rawById || {}), ...(enrichedMatch || {}) }
+            : initialMember;
+
+        if (merged) {
+          setMember(merged);
+        } else {
+          setMemberError("Member profile not found.");
+        }
+      } catch (err) {
+        if (!active) return;
+        if (!initialMember) {
+          setMemberError(
+            err?.response?.data?.message || "Failed to load member profile."
+          );
+        }
+      } finally {
+        if (active) setMemberLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [memberId]);
+
+  const memberPosts = useMemo(() => {
+    if (!member) return [];
+    const memberEmail = (member.email || "").trim().toLowerCase();
+    const possibleIds = new Set(
+      [member.userId, member.id, member._id].filter(Boolean).map(String)
+    );
+
+    return jobs.filter((job) => {
+      const authorEmail = (job.alumni?.email || "").trim().toLowerCase();
+      const authorId = job.alumni?.id ? String(job.alumni.id) : "";
+      return (
+        (memberEmail && authorEmail && memberEmail === authorEmail) ||
+        (authorId && possibleIds.has(authorId))
+      );
+    });
+  }, [jobs, member]);
+
+  if (memberLoading) {
+    return (
+      <div className={postStyles.page}>
+        <FontStyles />
+        <main className={postStyles.main}>
+          <div className={postStyles.container}>
+            <div className={styles.memberStateBox}>Loading member profile...</div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (memberError || !member) {
+    return (
+      <div className={postStyles.page}>
+        <FontStyles />
+        <main className={postStyles.main}>
+          <div className={postStyles.container}>
+            <button
+              type="button"
+              className={styles.memberBackBtn}
+              onClick={() => navigate(-1)}
+            >
+              <ArrowLeft size={16} />
+              Back to Members
+            </button>
+            <div className={styles.memberStateBox}>
+              {memberError || "Member profile not found."}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const fullName = member.fullName || member.name || "Alumni Member";
+  const avatarUrl = absUrl(
+    member.profilePhoto || member.profilePic || member.avatar
+  );
+  const designation = member.designation || member.jobTitle || "";
+  const company = member.company || member.organization || "";
+  const headline =
+    designation && company
+      ? `${designation} at ${company}`
+      : designation || company || (member.role === "STUDENT" ? "Student" : "Alumni Member");
+  const department = member.department || "";
+  const programme = member.programme || "";
+  const batch = member.batch || member.graduationYear || "";
+  const locationText =
+    member.location ||
+    member.workLocation ||
+    [member.city, member.state, member.country].filter(Boolean).join(", ");
+  const aboutText = member.about || member.bio || "";
+  const skillsList = Array.isArray(member.skills) ? member.skills : [];
+  const linkedInUrl = member.linkedIn || member.linkedInUrl || "";
+  const emailText = member.email || "";
+  const phoneText = member.phone || member.mobileNumber || "";
+  const workExp = member.workExperience || "";
+  const industry = member.industry || "";
+  const isVerified = Boolean(member.verified) || member.status === "APPROVED";
+
+  return (
+    <div className={postStyles.page}>
+      <FontStyles />
+      <main className={postStyles.main}>
+        <div className={postStyles.container}>
+          <div className={styles.memberTopBar}>
+            <button
+              type="button"
+              className={styles.memberBackBtn}
+              onClick={() => navigate(-1)}
+            >
+              <ArrowLeft size={16} />
+              Back to Members
+            </button>
+          </div>
+
+          <div className={postStyles.homeTwoCol}>
+            {/* LEFT SIDE – Member Profile */}
+            <aside className={postStyles.leftProfileCol}>
+              <div className={postStyles.profileOverviewCard}>
+                <div className={`${postStyles.profileOverviewBody} ${styles.memberCardBody}`}>
+                  <div className={`${postStyles.profileTopRow} ${styles.memberTopRow}`} style={{ cursor: "default" }}>
+                    <div className={`${postStyles.profileAvatarWrap} ${styles.memberAvatarWrap}`}>
+                      {avatarUrl && !avatarFailed ? (
+                        <img
+                          src={avatarUrl}
+                          alt={fullName}
+                          className={postStyles.profileOverviewAvatar}
+                          onError={() => setAvatarFailed(true)}
+                        />
+                      ) : (
+                        <div className={postStyles.profileOverviewFallback}>
+                          {getMemberInitials(fullName)}
+                        </div>
+                      )}
+                      {isVerified && (
+                        <span
+                          className={postStyles.profileVerifiedDot}
+                          title="Verified Member"
+                        >
+                          <CheckCircle2 size={12} color="#ffffff" />
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={postStyles.profileIdentity}>
+                      <h2 className={`${postStyles.profileOverviewName} ${styles.memberName}`}>{fullName}</h2>
+                      {(programme || batch) && (
+                        <p className={postStyles.profileBatchText}>
+                          {[programme, batch ? `Batch ${batch}` : ""].filter(Boolean).join(" • ")}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {headline && (
+                    <p className={styles.memberHeadline}>{headline}</p>
+                  )}
+
+                  <div className={styles.memberDetailsGrid}>
+                    {department && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Department</span>
+                        <strong>{department}</strong>
+                      </div>
+                    )}
+                    {batch && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Graduation</span>
+                        <strong>{batch}</strong>
+                      </div>
+                    )}
+                    {company && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Company</span>
+                        <strong>{company}</strong>
+                      </div>
+                    )}
+                    {designation && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Position</span>
+                        <strong>{designation}</strong>
+                      </div>
+                    )}
+                    {industry && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Industry</span>
+                        <strong>{industry}</strong>
+                      </div>
+                    )}
+                    {workExp && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Experience</span>
+                        <strong>{workExp}</strong>
+                      </div>
+                    )}
+                    {locationText && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Location</span>
+                        <strong>{locationText}</strong>
+                      </div>
+                    )}
+                    {phoneText && (
+                      <div className={styles.memberDetailBox}>
+                        <span>Phone</span>
+                        <strong>{phoneText}</strong>
+                      </div>
+                    )}
+                    {emailText && (
+                      <div className={`${styles.memberDetailBox} ${styles.memberDetailBoxFull}`}>
+                        <span>Email</span>
+                        <strong>{emailText}</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  {aboutText && (
+                    <div className={styles.memberAboutSection}>
+                      <h3>About</h3>
+                      <p>{aboutText}</p>
+                    </div>
+                  )}
+
+                  {skillsList.length > 0 && (
+                    <div className={styles.memberSkillsSection}>
+                      <h3>Skills</h3>
+                      <div className={styles.memberSkillList}>
+                        {skillsList.map((skill) => (
+                          <span key={skill}>{skill}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {linkedInUrl && (
+                    <a
+                      href={linkedInUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.memberLinkedinBtn}
+                    >
+                      <span>View LinkedIn Profile</span>
+                      <ExternalLink size={14} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            </aside>
+
+            {/* RIGHT SIDE – Member Posts */}
+            <div className={postStyles.rightFeedCol}>
+              <div className={styles.memberPostsHeaderCard}>
+                <div className={styles.memberPostsHeaderLeft}>
+                  <FileText size={18} />
+                  <div>
+                    <h2>Posts by {fullName}</h2>
+                    <p>Opportunities, updates, and discussions shared by this member</p>
+                  </div>
+                </div>
+                <span className={styles.memberPostsBadge}>
+                  {memberPosts.length} {memberPosts.length === 1 ? "Post" : "Posts"}
+                </span>
+              </div>
+
+              {postsLoading ? (
+                <div className={styles.memberStateBox}>Loading posts...</div>
+              ) : postsError ? (
+                <div className={styles.memberStateBox}>
+                  <p>{postsError}</p>
+                  <button
+                    type="button"
+                    className={styles.memberRetryBtn}
+                    onClick={reloadPosts}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : memberPosts.length === 0 ? (
+                <div className={styles.memberEmptyPosts}>
+                  <FileText size={32} />
+                  <h3>No posts yet</h3>
+                  <p>{fullName} has not shared any posts yet.</p>
+                </div>
+              ) : (
+                <div className={postStyles.jobList}>
+                  {memberPosts.map((job) => (
+                    <JobCard
+                      key={job.id}
+                      job={job}
+                      conversations={[]}
+                      showToast={showToast}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+      <Toast />
+    </div>
+  );
+};
+
+const Profile = () => {
+  const { id: memberId } = useParams();
+  if (memberId) {
+    return <MemberProfileView memberId={memberId} />;
+  }
+  return <OwnProfileView />;
 };
 
 export default Profile;

@@ -212,10 +212,11 @@
 
 .search-row {
     display: flex;
+    align-items: center;
 
     gap: 12px;
 
-    padding: 18px 18px 12px;
+    padding: 16px 18px;
 }
 
 .search-input-wrapper {
@@ -223,6 +224,7 @@
     align-items: center;
 
     flex: 1;
+    min-width: 0;
 
     gap: 10px;
 
@@ -381,20 +383,39 @@
 .more-filter-button {
     display: flex;
     align-items: center;
+    justify-content: center;
 
-    gap: 6px;
+    gap: 7px;
 
-    border: none;
+    min-width: 110px;
+    height: 42px;
+    padding: 0 16px;
+    flex-shrink: 0;
 
-    background: transparent;
+    border: 1px solid #e6ddd0;
+    border-radius: 8px;
+
+    background: #fffdf9;
 
     color: #7a1f2b;
 
     font-family: inherit;
 
-    font-size: 12px;
+    font-size: 13px;
+    font-weight: 600;
 
     cursor: pointer;
+
+    transition:
+        background 0.2s ease,
+        border-color 0.2s ease,
+        color 0.2s ease;
+}
+
+.more-filter-button:hover {
+    background: #7a1f2b;
+    border-color: #7a1f2b;
+    color: #ffffff;
 }
 
 /* =========================
@@ -1205,6 +1226,51 @@
    LINKEDIN
 ========================= */
 
+.modal-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 22px;
+}
+
+.view-profile-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex: 1;
+    height: 42px;
+    border-radius: 8px;
+    border: none;
+    background: #800000;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.view-profile-button:hover {
+    background: #f5b301;
+}
+
+.modal-actions .linkedin-button {
+    margin-top: 0;
+    flex: 1;
+    width: auto;
+}
+
+@media (max-width: 600px) {
+    .modal-actions {
+        flex-direction: column;
+    }
+
+    .view-profile-button,
+    .modal-actions .linkedin-button {
+        width: 100%;
+    }
+}
+
 .linkedin-button {
     display: flex;
     align-items: center;
@@ -1298,11 +1364,14 @@
     }
 
     .search-row {
-        flex-direction: column;
+        flex-direction: row;
+        gap: 8px;
+        padding: 14px;
     }
 
-    .search-button {
-        min-height: 42px;
+    .more-filter-button {
+        min-width: auto;
+        padding: 0 12px;
     }
 
     .filter-tabs {
