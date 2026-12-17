@@ -453,8 +453,8 @@
 }
 .detailItem span {
   display: block;
-  font-size: 9px;
-  color: #a09288;
+  font-size: 12px;
+  color: #800000;
 }
 .detailItem strong {
   display: block;
@@ -520,8 +520,9 @@
   border: none;
   border-radius: 9px;
   background: transparent;
-  color: #635047;
+  color: #800000;
   font-size: 11px;
+  font-weight:bold;
   cursor: pointer;
   text-align: left;
 }
@@ -1150,4 +1151,6 @@ html, body, #root {
     flex-basis: 66px;
   }
 }
-
+.detailItem span {
+  font-weight :bold;
+}
