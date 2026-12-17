@@ -287,24 +287,6 @@ function Members() {
 
                     <button
                         type="button"
-                        className={styles["search-button"]}
-                    >
-                        <Search size={18} />
-                        Search
-                    </button>
-                </div>
-
-                {/* =========================
-                    EXTRA FILTERS
-                ========================= */}
-
-                <div className={styles["filter-bottom"]}>
-                    <div className={styles["show-filters"]}>
-                        <span>Show</span>
-                    </div>
-
-                    <button
-                        type="button"
                         className={
                             styles["more-filter-button"]
                         }
@@ -315,7 +297,7 @@ function Members() {
                         }
                     >
                         <SlidersHorizontal size={16} />
-                        Filters
+                        Filter
                     </button>
                 </div>
 

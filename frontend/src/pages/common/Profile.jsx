@@ -28,6 +28,7 @@ import {
 import styles from "./Profile.module.css";
 import postStyles from "../posts/post.module.css";
 import api from "../../api/api";
+import ThemeDropdown from "../../components/common/ThemeDropDown";
 import { getAlumniMemberById, getAlumniMembers } from "../../api/alumni";
 import {
   FontStyles,
@@ -586,10 +587,18 @@ const OwnProfileView = () => {
       type = "text",
       multiline = false,
       readOnly = false,
+      selectOptions = null,
+      dropdownIcon = null,
     } = options;
 
     const value = formData?.[section]?.[field] ?? "";
     const editable = editing && !readOnly;
+    const normalizedDropdownValue =
+      Array.isArray(selectOptions) && value
+        ? selectOptions.find(
+            (opt) => opt.toLowerCase() === String(value).trim().toLowerCase()
+          ) || value
+        : value;
 
     return (
       <div
@@ -601,40 +610,50 @@ const OwnProfileView = () => {
           {required && <span className={styles.required}>*</span>}
         </label>
 
-        <div className={styles.fieldBox}>
-          <span className={styles.fieldIcon}>{icon}</span>
+        {editable && Array.isArray(selectOptions) ? (
+          <ThemeDropdown
+            icon={dropdownIcon}
+            value={normalizedDropdownValue}
+            options={selectOptions}
+            placeholder={`Select ${label.toLowerCase()}`}
+            onChange={(selected) => handleChange(section, field, selected)}
+          />
+        ) : (
+          <div className={styles.fieldBox}>
+            <span className={styles.fieldIcon}>{icon}</span>
 
-          {editable ? (
-            multiline ? (
-              <textarea
-                className={styles.fieldInput}
-                value={value}
-                placeholder={`Enter ${label.toLowerCase()}`}
-                onChange={(event) =>
-                  handleChange(section, field, event.target.value)
-                }
-              />
+            {editable ? (
+              multiline ? (
+                <textarea
+                  className={styles.fieldInput}
+                  value={value}
+                  placeholder={`Enter ${label.toLowerCase()}`}
+                  onChange={(event) =>
+                    handleChange(section, field, event.target.value)
+                  }
+                />
+              ) : (
+                <input
+                  className={styles.fieldInput}
+                  type={type}
+                  value={value}
+                  placeholder={`Enter ${label.toLowerCase()}`}
+                  onChange={(event) =>
+                    handleChange(section, field, event.target.value)
+                  }
+                />
+              )
             ) : (
-              <input
-                className={styles.fieldInput}
-                type={type}
-                value={value}
-                placeholder={`Enter ${label.toLowerCase()}`}
-                onChange={(event) =>
-                  handleChange(section, field, event.target.value)
-                }
-              />
-            )
-          ) : (
-            <span
-              className={`${styles.fieldValue} ${
-                !value ? styles.emptyValue : ""
-              }`}
-            >
-              {value || "Not provided"}
-            </span>
-          )}
-        </div>
+              <span
+                className={`${styles.fieldValue} ${
+                  !value ? styles.emptyValue : ""
+                }`}
+              >
+                {value || "Not provided"}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -685,7 +704,11 @@ const OwnProfileView = () => {
               "personal",
               "gender",
               "Gender",
-              <VenusAndMars />
+              <VenusAndMars />,
+              {
+                selectOptions: ["Male", "Female"],
+                dropdownIcon: VenusAndMars,
+              }
             )}
           </>
         )}
