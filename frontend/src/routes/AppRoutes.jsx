@@ -17,6 +17,8 @@ import StudentLayout from "../Layouts/StudentLayout";
 
 import Members from "../pages/common/Members"
 import Gallery from "../pages/common/Gallery"
+import Notifications from "../pages/common/Notifications"
+import Messages from "../pages/common/Messages"
 import Events from "../pages/events/event";
 import EventDetails from "../pages/events/eventdetails";
 
@@ -41,6 +43,8 @@ function AppRoute() {
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="profile" element={<Profile/>}/>
+                <Route path="notifications" element={<Notifications />} />
+                <Route path="messages" element={<Messages />} />
             </Route >
 
             <Route path="/admin" element={<AdminLayout />}>
@@ -52,6 +56,7 @@ function AppRoute() {
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="profile" element={<Profile/>}/>
+                <Route path="notifications" element={<Notifications />} />
             </Route>
 
             <Route path="/alumni" element={<AlumniLayout/>}>
@@ -63,6 +68,8 @@ function AppRoute() {
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="mentor" element={<Mentorship />} />
                 <Route path="profile" element={<Profile/>}/>
+                <Route path="notifications" element={<Notifications />} />
+                <Route path="messages" element={<Messages />} />
                 
             </Route>
             

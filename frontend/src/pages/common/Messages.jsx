@@ -1,0 +1,2497 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+    Search,
+    Plus,
+    Send,
+    Paperclip,
+    Smile,
+    Image as ImageIcon,
+    FileText,
+    Share2,
+    User,
+    MoreVertical,
+    Info,
+    X,
+    ArrowLeft,
+    Check,
+    CheckCheck,
+    Reply,
+    Copy,
+    Pencil,
+    Trash2,
+    Forward,
+    Archive,
+    Download,
+    ExternalLink,
+    MessageSquare,
+} from "lucide-react";
+import { toast } from "react-toastify";
+import { getUser, getRole } from "../../api/session";
+import styles from "./Messages.module.css";
+
+const QUICK_EMOJIS = [
+    "👍", "❤️", "😂", "🎉", "👏", "🔥",
+    "🙏", "😊", "💯", "✨", "🤝", "🚀",
+];
+
+const ME_ID = "me";
+const INITIAL_LIMIT = 3;
+
+const canMessageRole = (senderRole, receiverRole) => {
+    const s = String(senderRole || "").toUpperCase();
+    const r = String(receiverRole || "").toUpperCase();
+    if (s === "ADMIN" || r === "ADMIN") return false;
+    if (s === "STUDENT" && r === "STUDENT") return false;
+    if (
+        (s === "STUDENT" && r === "ALUMNI") ||
+        (s === "ALUMNI" && r === "STUDENT") ||
+        (s === "ALUMNI" && r === "ALUMNI")
+    ) {
+        return true;
+    }
+    return false;
+};
+
+const DUMMY_USERS = [
+    {
+        id: "u1",
+        name: "Arun Kumar",
+        role: "ALUMNI",
+        department: "Computer Science Engineering",
+        batch: "2019",
+        profilePic: "https://randomuser.me/api/portraits/men/32.jpg",
+        online: true,
+        lastSeen: null,
+    },
+    {
+        id: "u2",
+        name: "Priya Sharma",
+        role: "STUDENT",
+        department: "Information Technology",
+        batch: "2027",
+        profilePic: "https://randomuser.me/api/portraits/women/44.jpg",
+        online: true,
+        lastSeen: null,
+    },
+    {
+        id: "u3",
+        name: "Dr. Karthik Raj",
+        role: "ADMIN",
+        department: "Computer Science Engineering",
+        batch: "",
+        profilePic: "https://randomuser.me/api/portraits/men/46.jpg",
+        online: false,
+        lastSeen: new Date(Date.now() - 25 * 60000).toISOString(),
+    },
+    {
+        id: "u4",
+        name: "Divya S",
+        role: "ALUMNI",
+        department: "Electronics & Communication",
+        batch: "2020",
+        profilePic: "https://randomuser.me/api/portraits/women/68.jpg",
+        online: false,
+        lastSeen: new Date(Date.now() - 2 * 3600000).toISOString(),
+    },
+    {
+        id: "u5",
+        name: "Rahul Kumar",
+        role: "STUDENT",
+        department: "Mechanical Engineering",
+        batch: "2026",
+        profilePic: "https://randomuser.me/api/portraits/men/52.jpg",
+        online: true,
+        lastSeen: null,
+    },
+    {
+        id: "u6",
+        name: "Meena Raj",
+        role: "ALUMNI",
+        department: "Data Science",
+        batch: "2021",
+        profilePic: "https://randomuser.me/api/portraits/women/36.jpg",
+        online: false,
+        lastSeen: new Date(Date.now() - 86400000).toISOString(),
+    },
+];
+
+const DUMMY_POSTS = [
+    {
+        id: "p1",
+        title: "Software Engineer — Referral Available",
+        company: "Infosys",
+        content:
+            "Hiring 2025/2026 graduates for Cloud & Full-Stack roles in Chennai and Bengaluru. Direct alumni referral open.",
+        fileUrls: [
+            "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80",
+        ],
+        createdAt: new Date(Date.now() - 3 * 3600000).toISOString(),
+        author: DUMMY_USERS[0],
+    },
+    {
+        id: "p2",
+        title: "Summer Data Analytics Internship",
+        company: "Zoho",
+        content:
+            "Two internship openings for final-year IT & CSE students interested in SQL, Python, and BI dashboards.",
+        fileUrls: [],
+        createdAt: new Date(Date.now() - 86400000).toISOString(),
+        author: DUMMY_USERS[5],
+    },
+    {
+        id: "p3",
+        title: "Annual VEC Alumni Meet 2026",
+        company: "Velammal Engineering College",
+        content:
+            "Join us at the Main Auditorium for keynote talks, networking sessions, and batch reunions. Registrations close Friday.",
+        fileUrls: [
+            "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=800&q=80",
+        ],
+        createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+        author: DUMMY_USERS[2],
+    },
+];
+
+const hrsAgo = (h) => new Date(Date.now() - h * 3600000).toISOString();
+const minsAgo = (m) => new Date(Date.now() - m * 60000).toISOString();
+
+const INITIAL_CONVERSATIONS = [
+    {
+        id: "c1",
+        participant: DUMMY_USERS[0],
+        lastMessageText: "Sure! I can refer you for the Chennai opening.",
+        lastMessageType: "text",
+        lastMessageAt: minsAgo(5),
+        unreadCount: 2,
+        isArchived: false,
+        messagingStatus: "unrestricted",
+        initialLimit: INITIAL_LIMIT,
+        participantMessageCounts: { [ME_ID]: 3, u1: 4 },
+    },
+    {
+        id: "c2",
+        participant: DUMMY_USERS[1],
+        lastMessageText: "Thank you for sharing the internship details!",
+        lastMessageType: "text",
+        lastMessageAt: minsAgo(28),
+        unreadCount: 1,
+        isArchived: false,
+        messagingStatus: "unrestricted",
+        initialLimit: INITIAL_LIMIT,
+        participantMessageCounts: { [ME_ID]: 3, u2: 3 },
+    },
+    {
+        id: "c4",
+        participant: DUMMY_USERS[3],
+        lastMessageText: "Placement_Prep_Guide.pdf",
+        lastMessageType: "file",
+        lastMessageAt: hrsAgo(26),
+        unreadCount: 0,
+        isArchived: false,
+        messagingStatus: "unrestricted",
+        initialLimit: INITIAL_LIMIT,
+        participantMessageCounts: { [ME_ID]: 3, u4: 3 },
+    },
+    {
+        id: "c5",
+        participant: DUMMY_USERS[5],
+        lastMessageText: "Let's catch up after the keynote session.",
+        lastMessageType: "text",
+        lastMessageAt: hrsAgo(96),
+        unreadCount: 0,
+        isArchived: true,
+        messagingStatus: "unrestricted",
+        initialLimit: INITIAL_LIMIT,
+        participantMessageCounts: { [ME_ID]: 3, u6: 3 },
+    },
+];
+
+const INITIAL_MESSAGES = {
+    c1: [
+        {
+            id: "m101",
+            conversationId: "c1",
+            senderId: "u1",
+            messageType: "text",
+            content: "Hi! Saw your profile on the VEC Alumni Portal. Great work on your projects!",
+            attachments: [],
+            reactions: [{ emoji: "👍", userId: ME_ID }],
+            readBy: ["u1", ME_ID],
+            deliveredTo: ["u1", ME_ID],
+            createdAt: hrsAgo(24),
+        },
+        {
+            id: "m102",
+            conversationId: "c1",
+            senderId: ME_ID,
+            messageType: "text",
+            content: "Thank you Arun! I noticed Infosys has openings for full-stack roles.",
+            attachments: [],
+            reactions: [],
+            readBy: [ME_ID, "u1"],
+            deliveredTo: [ME_ID, "u1"],
+            createdAt: minsAgo(40),
+        },
+        {
+            id: "m103",
+            conversationId: "c1",
+            senderId: "u1",
+            messageType: "sharedPost",
+            content: "",
+            sharedPost: DUMMY_POSTS[0],
+            attachments: [],
+            reactions: [{ emoji: "🔥", userId: ME_ID }],
+            readBy: ["u1", ME_ID],
+            deliveredTo: ["u1", ME_ID],
+            createdAt: minsAgo(20),
+        },
+        {
+            id: "m104",
+            conversationId: "c1",
+            senderId: "u1",
+            messageType: "link",
+            content: "You can check the full role details here: https://www.infosys.com/careers/",
+            linkPreview: {
+                url: "https://www.infosys.com/careers/",
+                title: "Careers at Infosys",
+                description: "Explore technology, consulting, and cloud engineering roles across India.",
+                image: "",
+                domain: "infosys.com",
+            },
+            attachments: [],
+            reactions: [],
+            readBy: ["u1"],
+            deliveredTo: ["u1", ME_ID],
+            createdAt: minsAgo(10),
+        },
+        {
+            id: "m105",
+            conversationId: "c1",
+            senderId: "u1",
+            messageType: "text",
+            content: "Sure! I can refer you for the Chennai opening.",
+            replyTo: {
+                id: "m102",
+                senderName: "You",
+                content: "I noticed Infosys has openings for full-stack roles.",
+                messageType: "text",
+            },
+            attachments: [],
+            reactions: [],
+            readBy: ["u1"],
+            deliveredTo: ["u1", ME_ID],
+            createdAt: minsAgo(5),
+        },
+    ],
+    c2: [
+        {
+            id: "m201",
+            conversationId: "c2",
+            senderId: ME_ID,
+            messageType: "sharedPost",
+            content: "Hey Priya, this internship might be a great fit for you!",
+            sharedPost: DUMMY_POSTS[1],
+            attachments: [],
+            reactions: [{ emoji: "❤️", userId: "u2" }],
+            readBy: [ME_ID, "u2"],
+            deliveredTo: [ME_ID, "u2"],
+            createdAt: minsAgo(45),
+        },
+        {
+            id: "m202",
+            conversationId: "c2",
+            senderId: "u2",
+            messageType: "text",
+            content: "Thank you for sharing the internship details!",
+            attachments: [],
+            reactions: [],
+            readBy: ["u2"],
+            deliveredTo: ["u2", ME_ID],
+            createdAt: minsAgo(28),
+        },
+    ],
+    c3: [
+        {
+            id: "m301",
+            conversationId: "c3",
+            senderId: "u3",
+            messageType: "sharedPost",
+            content: "Please share this update with your batchmates.",
+            sharedPost: DUMMY_POSTS[2],
+            attachments: [],
+            reactions: [{ emoji: "🎉", userId: ME_ID }],
+            readBy: ["u3", ME_ID],
+            deliveredTo: ["u3", ME_ID],
+            createdAt: hrsAgo(3),
+        },
+        {
+            id: "m302",
+            conversationId: "c3",
+            senderId: "u3",
+            messageType: "sharedProfile",
+            content: "You can also coordinate with Meena for volunteer slots.",
+            sharedProfile: DUMMY_USERS[5],
+            attachments: [],
+            reactions: [],
+            readBy: ["u3", ME_ID],
+            deliveredTo: ["u3", ME_ID],
+            createdAt: hrsAgo(2.5),
+        },
+    ],
+    c4: [
+        {
+            id: "m401",
+            conversationId: "c4",
+            senderId: "u4",
+            messageType: "image",
+            content: "Snapshot from last year's campus panel!",
+            attachments: [
+                {
+                    url: "https://images.unsplash.com/photo-1515187029135-18ee286d815b?auto=format&fit=crop&w=800&q=80",
+                    fileName: "Alumni_Panel.jpg",
+                    fileType: "image/jpeg",
+                    fileSize: 245000,
+                    kind: "image",
+                },
+            ],
+            reactions: [],
+            readBy: ["u4", ME_ID],
+            deliveredTo: ["u4", ME_ID],
+            createdAt: hrsAgo(28),
+        },
+        {
+            id: "m402",
+            conversationId: "c4",
+            senderId: "u4",
+            messageType: "file",
+            content: "Here is the interview preparation PDF I promised.",
+            attachments: [
+                {
+                    url: "#",
+                    fileName: "Placement_Prep_Guide.pdf",
+                    fileType: "application/pdf",
+                    fileSize: 1480000,
+                    kind: "file",
+                },
+            ],
+            reactions: [{ emoji: "🙏", userId: ME_ID }],
+            readBy: ["u4", ME_ID],
+            deliveredTo: ["u4", ME_ID],
+            createdAt: hrsAgo(26),
+        },
+    ],
+    c5: [
+        {
+            id: "m501",
+            conversationId: "c5",
+            senderId: "u6",
+            messageType: "text",
+            content: "Let's catch up after the keynote session.",
+            attachments: [],
+            reactions: [],
+            readBy: ["u6", ME_ID],
+            deliveredTo: ["u6", ME_ID],
+            createdAt: hrsAgo(96),
+        },
+    ],
+};
+
+const getInitials = (name = "") =>
+    name
+        .split(" ")
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0].toUpperCase())
+        .join("") || "U";
+
+const formatTime = (ts) => {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+
+const formatDateLabel = (ts) => {
+    if (!ts) return "";
+    const d = new Date(ts);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+
+    if (d.toDateString() === today.toDateString()) return "Today";
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return d.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+    });
+};
+
+const formatFileSize = (bytes = 0) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const extractUrl = (text = "") => {
+    const match = String(text).match(/https?:\/\/[^\s<>"']+/i);
+    return match ? match[0].replace(/[.,;!?)]+$/, "") : null;
+};
+
+const Avatar = ({ user, size = 44, showOnline = false }) => {
+    const [err, setErr] = useState(false);
+    return (
+        <div
+            className={styles.convAvatarWrap}
+            style={{ width: size, height: size }}
+        >
+            {user?.profilePic && !err ? (
+                <img
+                    src={user.profilePic}
+                    alt={user.name || "User"}
+                    className={styles.avatarImg}
+                    onError={() => setErr(true)}
+                />
+            ) : (
+                <div className={styles.avatarFallback}>
+                    {getInitials(user?.name)}
+                </div>
+            )}
+            {showOnline && user?.online && <span className={styles.onlineDot} />}
+        </div>
+    );
+};
+
+const renderTextWithLinks = (text) => {
+    if (!text) return null;
+    const parts = String(text).split(/(https?:\/\/[^\s<>"']+)/gi);
+    return parts.map((part, i) => {
+        if (/^https?:\/\//i.test(part)) {
+            return (
+                <a
+                    key={i}
+                    href={part}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={styles.msgLink}
+                >
+                    {part}
+                </a>
+            );
+        }
+        return <React.Fragment key={i}>{part}</React.Fragment>;
+    });
+};
+
+const Messages = () => {
+    const navigate = useNavigate();
+    const currentUser = getUser();
+    const currentRole = String(
+        getRole() || currentUser?.role || "STUDENT"
+    ).toUpperCase();
+    const basePath =
+        currentRole === "ADMIN"
+            ? "/admin"
+            : currentRole === "ALUMNI"
+              ? "/alumni"
+              : "/student";
+
+    const [conversations, setConversations] = useState(INITIAL_CONVERSATIONS);
+    const [messagesByConv, setMessagesByConv] = useState(INITIAL_MESSAGES);
+    const [convFilter, setConvFilter] = useState("all");
+    const [convSearch, setConvSearch] = useState("");
+
+    const [activeConvId, setActiveConvId] = useState("c1");
+    const [showInfo, setShowInfo] = useState(true);
+    const [infoTab, setInfoTab] = useState("media");
+    const [showChatSearch, setShowChatSearch] = useState(false);
+    const [chatSearchQuery, setChatSearchQuery] = useState("");
+    const [showMoreMenu, setShowMoreMenu] = useState(false);
+
+    // Composer state
+    const [draft, setDraft] = useState("");
+    const [replyingTo, setReplyingTo] = useState(null);
+    const [editingMsg, setEditingMsg] = useState(null);
+    const [pendingFiles, setPendingFiles] = useState([]);
+    const [showAttachMenu, setShowAttachMenu] = useState(false);
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    const [reactTargetId, setReactTargetId] = useState(null);
+
+    // Modals
+    const [modalType, setModalType] = useState(null); // "new" | "post" | "profile" | "forward"
+    const [pickerQuery, setPickerQuery] = useState("");
+    const [forwardMsg, setForwardMsg] = useState(null);
+    const [lightboxUrl, setLightboxUrl] = useState(null);
+
+    const endRef = useRef(null);
+    const imgInputRef = useRef(null);
+    const docInputRef = useRef(null);
+
+    const activeConv = useMemo(
+        () => conversations.find((c) => c.id === activeConvId) || null,
+        [conversations, activeConvId]
+    );
+
+    const filteredConversations = useMemo(() => {
+        const q = convSearch.trim().toLowerCase();
+        return conversations
+            .filter((c) => canMessageRole(currentRole, c.participant?.role))
+            .filter((c) => {
+                if (convFilter === "archived") return c.isArchived;
+                if (c.isArchived) return false;
+                if (convFilter === "unread") return c.unreadCount > 0;
+                if (convFilter === "recent") {
+                    const weekAgo = Date.now() - 7 * 24 * 3600000;
+                    return new Date(c.lastMessageAt).getTime() >= weekAgo;
+                }
+                return true;
+            })
+            .filter((c) => {
+                if (!q) return true;
+                const p = c.participant;
+                return (
+                    String(p?.name || "").toLowerCase().includes(q) ||
+                    String(p?.role || "").toLowerCase().includes(q) ||
+                    String(p?.department || "").toLowerCase().includes(q) ||
+                    String(c.lastMessageText || "").toLowerCase().includes(q)
+                );
+            })
+            .sort(
+                (a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt)
+            );
+    }, [conversations, convFilter, convSearch, currentRole]);
+
+    const activeMessages = useMemo(() => {
+        const list = messagesByConv[activeConvId] || [];
+        const q = chatSearchQuery.trim().toLowerCase();
+        if (!showChatSearch || !q) return list;
+        return list.filter(
+            (m) =>
+                !m.deletedAt &&
+                String(m.content || "").toLowerCase().includes(q)
+        );
+    }, [messagesByConv, activeConvId, showChatSearch, chatSearchQuery]);
+
+    useEffect(() => {
+        endRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, [activeMessages.length, activeConvId]);
+
+    const openConversation = (conv) => {
+        setActiveConvId(conv.id);
+        setShowChatSearch(false);
+        setChatSearchQuery("");
+        setReplyingTo(null);
+        setEditingMsg(null);
+        setShowMoreMenu(false);
+
+        if (conv.unreadCount > 0) {
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === conv.id ? { ...c, unreadCount: 0 } : c
+                )
+            );
+        }
+    };
+
+    const handleFileSelect = (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const valid = files.filter((f) => f.size <= 10 * 1024 * 1024);
+        if (valid.length < files.length) {
+            toast.warn("Files larger than 10 MB were skipped.");
+        }
+        setPendingFiles((prev) => [...prev, ...valid].slice(0, 5));
+        setShowAttachMenu(false);
+        e.target.value = "";
+    };
+
+    const appendMessage = (convId, msg) => {
+        setMessagesByConv((prev) => ({
+            ...prev,
+            [convId]: [...(prev[convId] || []), msg],
+        }));
+
+        const summary =
+            msg.content ||
+            (msg.messageType === "image"
+                ? "Shared a photo"
+                : msg.messageType === "file"
+                  ? msg.attachments?.[0]?.fileName || "Shared a document"
+                  : msg.messageType === "sharedPost"
+                    ? msg.sharedPost?.title || "Shared a post"
+                    : msg.messageType === "sharedProfile"
+                      ? msg.sharedProfile?.name || "Shared a profile"
+                      : "New message");
+
+        setConversations((prev) =>
+            prev.map((c) => {
+                if (c.id !== convId) return c;
+                const prevCounts = c.participantMessageCounts || {
+                    [ME_ID]: 0,
+                    [c.participant?.id]: 0,
+                };
+                const nextMyCount = Number(prevCounts[ME_ID] || 0) + 1;
+                const otherId = c.participant?.id;
+                const otherCount = Number(prevCounts[otherId] || 0);
+                const limit = c.initialLimit || INITIAL_LIMIT;
+                const shouldUnlock =
+                    c.messagingStatus === "unrestricted" ||
+                    (nextMyCount >= limit && otherCount >= limit);
+
+                return {
+                    ...c,
+                    lastMessageText: summary,
+                    lastMessageType: msg.messageType,
+                    lastMessageAt: msg.createdAt,
+                    isArchived: false,
+                    participantMessageCounts: {
+                        ...prevCounts,
+                        [ME_ID]: nextMyCount,
+                    },
+                    messagingStatus: shouldUnlock ? "unrestricted" : "initial",
+                    justUnlocked:
+                        c.messagingStatus === "initial" && shouldUnlock,
+                };
+            })
+        );
+    };
+
+    const handleSend = (extraPayload = null) => {
+        if (!activeConvId || !activeConv) return;
+
+        if (!canMessageRole(currentRole, activeConv.participant?.role)) {
+            toast.error("You are not allowed to message this user.");
+            return;
+        }
+
+        if (editingMsg && !extraPayload) {
+            if (!draft.trim()) return;
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [activeConvId]: (prev[activeConvId] || []).map((m) =>
+                    m.id === editingMsg.id
+                        ? {
+                              ...m,
+                              content: draft.trim(),
+                              editedAt: new Date().toISOString(),
+                          }
+                        : m
+                ),
+            }));
+            setEditingMsg(null);
+            setDraft("");
+            return;
+        }
+
+        // Enforce strict 3-message initial limit
+        const limit = activeConv.initialLimit || INITIAL_LIMIT;
+        const mySentCount = Number(
+            activeConv.participantMessageCounts?.[ME_ID] || 0
+        );
+        if (
+            activeConv.messagingStatus === "initial" &&
+            mySentCount >= limit
+        ) {
+            toast.warn(
+                "You have reached your initial 3-message limit. You can continue messaging once the other member completes their initial replies."
+            );
+            return;
+        }
+
+        const text = draft.trim();
+        if (!extraPayload && !text && pendingFiles.length === 0) return;
+
+        const nowIso = new Date().toISOString();
+        let newMsg;
+
+        if (extraPayload) {
+            newMsg = {
+                id: `m_${Date.now()}`,
+                conversationId: activeConvId,
+                senderId: ME_ID,
+                content: "",
+                attachments: [],
+                reactions: [],
+                readBy: [ME_ID],
+                deliveredTo: [ME_ID],
+                createdAt: nowIso,
+                ...extraPayload,
+            };
+        } else {
+            const atts = pendingFiles.map((file) => ({
+                url: URL.createObjectURL(file),
+                fileName: file.name,
+                fileType: file.type,
+                fileSize: file.size,
+                kind: file.type.startsWith("image/") ? "image" : "file",
+            }));
+            const detectedUrl = extractUrl(text);
+            let linkPreview = null;
+            if (detectedUrl) {
+                try {
+                    const domain = new URL(detectedUrl).hostname.replace(
+                        /^www\./,
+                        ""
+                    );
+                    linkPreview = { url: detectedUrl, title: domain, domain };
+                } catch {
+                    linkPreview = null;
+                }
+            }
+
+            const messageType =
+                atts.length > 0
+                    ? atts.every((a) => a.kind === "image")
+                        ? "image"
+                        : "file"
+                    : linkPreview
+                      ? "link"
+                      : "text";
+
+            newMsg = {
+                id: `m_${Date.now()}`,
+                conversationId: activeConvId,
+                senderId: ME_ID,
+                messageType,
+                content: text,
+                attachments: atts,
+                linkPreview,
+                replyTo: replyingTo
+                    ? {
+                          id: replyingTo.id,
+                          senderName:
+                              replyingTo.senderId === ME_ID
+                                  ? "You"
+                                  : activeConv?.participant?.name || "User",
+                          content: replyingTo.content || replyingTo.messageType,
+                          messageType: replyingTo.messageType,
+                      }
+                    : null,
+                reactions: [],
+                readBy: [ME_ID],
+                deliveredTo: [ME_ID],
+                createdAt: nowIso,
+            };
+        }
+
+        appendMessage(activeConvId, newMsg);
+        setDraft("");
+        setPendingFiles([]);
+        setReplyingTo(null);
+    };
+
+    const handleStartNewChat = (user) => {
+        if (!canMessageRole(currentRole, user?.role)) {
+            toast.error("You are not allowed to message this user.");
+            return;
+        }
+        const existing = conversations.find(
+            (c) => c.participant?.id === user.id
+        );
+        if (existing) {
+            setModalType(null);
+            setConvFilter("all");
+            openConversation(existing);
+            return;
+        }
+        const newConv = {
+            id: `c_${Date.now()}`,
+            participant: user,
+            lastMessageText: "",
+            lastMessageType: "text",
+            lastMessageAt: new Date().toISOString(),
+            unreadCount: 0,
+            isArchived: false,
+            messagingStatus: "initial",
+            initialLimit: INITIAL_LIMIT,
+            participantMessageCounts: { [ME_ID]: 0, [user.id]: 0 },
+        };
+        setConversations((prev) => [newConv, ...prev]);
+        setMessagesByConv((prev) => ({ ...prev, [newConv.id]: [] }));
+        setModalType(null);
+        setConvFilter("all");
+        setActiveConvId(newConv.id);
+    };
+
+    const handleForwardToUser = (user) => {
+        if (!forwardMsg) return;
+        if (!canMessageRole(currentRole, user?.role)) {
+            toast.error("You are not allowed to message this user.");
+            return;
+        }
+        let targetConv = conversations.find(
+            (c) => c.participant?.id === user.id
+        );
+        if (!targetConv) {
+            targetConv = {
+                id: `c_${Date.now()}`,
+                participant: user,
+                lastMessageText: "",
+                lastMessageType: "text",
+                lastMessageAt: new Date().toISOString(),
+                unreadCount: 0,
+                isArchived: false,
+                messagingStatus: "initial",
+                initialLimit: INITIAL_LIMIT,
+                participantMessageCounts: { [ME_ID]: 0, [user.id]: 0 },
+            };
+            setConversations((prev) => [targetConv, ...prev]);
+        }
+        const limit = targetConv.initialLimit || INITIAL_LIMIT;
+        const myCount = Number(
+            targetConv.participantMessageCounts?.[ME_ID] || 0
+        );
+        if (targetConv.messagingStatus === "initial" && myCount >= limit) {
+            toast.warn(
+                "You have reached your initial 3-message limit for this conversation."
+            );
+            return;
+        }
+        appendMessage(targetConv.id, {
+            ...forwardMsg,
+            id: `m_${Date.now()}`,
+            conversationId: targetConv.id,
+            senderId: ME_ID,
+            reactions: [],
+            readBy: [ME_ID],
+            deliveredTo: [ME_ID],
+            createdAt: new Date().toISOString(),
+        });
+        toast.success(`Forwarded to ${user.name}`);
+        setModalType(null);
+        setForwardMsg(null);
+    };
+
+    const handleToggleArchive = () => {
+        if (!activeConv) return;
+        const nextArchived = !activeConv.isArchived;
+        setConversations((prev) =>
+            prev.map((c) =>
+                c.id === activeConv.id ? { ...c, isArchived: nextArchived } : c
+            )
+        );
+        toast.success(
+            nextArchived ? "Conversation archived." : "Conversation restored."
+        );
+        setShowMoreMenu(false);
+        setActiveConvId(null);
+    };
+
+    const handleReact = (messageId, emoji) => {
+        setMessagesByConv((prev) => ({
+            ...prev,
+            [activeConvId]: (prev[activeConvId] || []).map((m) => {
+                if (m.id !== messageId) return m;
+                const exists = (m.reactions || []).some(
+                    (r) => r.userId === ME_ID && r.emoji === emoji
+                );
+                const reactions = exists
+                    ? m.reactions.filter(
+                          (r) => !(r.userId === ME_ID && r.emoji === emoji)
+                      )
+                    : [...(m.reactions || []), { emoji, userId: ME_ID }];
+                return { ...m, reactions };
+            }),
+        }));
+        setReactTargetId(null);
+    };
+
+    const handleDeleteMsg = (msg) => {
+        setMessagesByConv((prev) => ({
+            ...prev,
+            [activeConvId]: (prev[activeConvId] || []).map((m) =>
+                m.id === msg.id
+                    ? {
+                          ...m,
+                          deletedAt: new Date().toISOString(),
+                          content: "",
+                          attachments: [],
+                          linkPreview: null,
+                      }
+                    : m
+            ),
+        }));
+    };
+
+    const pickerItems = useMemo(() => {
+        const q = pickerQuery.trim().toLowerCase();
+        if (modalType === "post") {
+            if (!q) return DUMMY_POSTS;
+            return DUMMY_POSTS.filter(
+                (p) =>
+                    p.title.toLowerCase().includes(q) ||
+                    p.company.toLowerCase().includes(q) ||
+                    p.content.toLowerCase().includes(q)
+            );
+        }
+        const eligibleUsers =
+            modalType === "profile"
+                ? DUMMY_USERS.filter((u) => u.role !== "ADMIN")
+                : DUMMY_USERS.filter((u) =>
+                      canMessageRole(currentRole, u.role)
+                  );
+        if (!q) return eligibleUsers;
+        return eligibleUsers.filter(
+            (u) =>
+                u.name.toLowerCase().includes(q) ||
+                u.role.toLowerCase().includes(q) ||
+                u.department.toLowerCase().includes(q) ||
+                u.batch.toLowerCase().includes(q)
+        );
+    }, [modalType, pickerQuery, currentRole]);
+
+    const sharedMedia = useMemo(
+        () =>
+            (messagesByConv[activeConvId] || [])
+                .flatMap((m) => m.attachments || [])
+                .filter((a) => a.kind === "image"),
+        [messagesByConv, activeConvId]
+    );
+    const sharedDocs = useMemo(
+        () =>
+            (messagesByConv[activeConvId] || [])
+                .flatMap((m) => m.attachments || [])
+                .filter((a) => a.kind === "file"),
+        [messagesByConv, activeConvId]
+    );
+    const sharedLinks = useMemo(
+        () =>
+            (messagesByConv[activeConvId] || [])
+                .filter((m) => m.linkPreview?.url)
+                .map((m) => m.linkPreview),
+        [messagesByConv, activeConvId]
+    );
+
+    const activeRecipient = activeConv?.participant;
+    const isInitialMode = activeConv?.messagingStatus === "initial";
+    const initialLimit = activeConv?.initialLimit || INITIAL_LIMIT;
+    const myInitialCount = Number(
+        activeConv?.participantMessageCounts?.[ME_ID] || 0
+    );
+    const otherInitialCount = Number(
+        activeConv?.participantMessageCounts?.[activeRecipient?.id] || 0
+    );
+    const isLimitReached = isInitialMode && myInitialCount >= initialLimit;
+
+    // Block Admin access if manually navigated to /messages
+    if (currentRole === "ADMIN") {
+        return (
+            <div className={styles.page}>
+                <div className={styles.shell} style={{ gridTemplateColumns: "1fr" }}>
+                    <div className={styles.emptyCenter}>
+                        <div className={styles.emptyIcon}>
+                            <MessageSquare size={28} />
+                        </div>
+                        <h2>Messaging Unavailable</h2>
+                        <p>
+                            Messaging is not available for Admin accounts.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className={styles.page}>
+            <div
+                className={`${styles.shell} ${
+                    !showInfo || !activeConv ? styles.shellNoInfo : ""
+                }`}
+            >
+                {/* ================= LEFT PANEL ================= */}
+                <aside
+                    className={`${styles.sidebar} ${
+                        activeConv ? styles.sidebarHiddenMobile : ""
+                    }`}
+                >
+                    <div className={styles.sidebarHeader}>
+                        <h1>Messages</h1>
+                        <button
+                            type="button"
+                            className={styles.newMsgBtn}
+                            onClick={() => {
+                                setPickerQuery("");
+                                setModalType("new");
+                            }}
+                        >
+                            <Plus size={14} />
+                            New
+                        </button>
+                    </div>
+
+                    <div className={styles.searchWrap}>
+                        <div className={styles.searchBox}>
+                            <Search size={15} />
+                            <input
+                                type="text"
+                                placeholder="Search conversations..."
+                                value={convSearch}
+                                onChange={(e) => setConvSearch(e.target.value)}
+                            />
+                        </div>
+                    </div>
+
+                    <div className={styles.filterTabs}>
+                        {[
+                            { id: "all", label: "All" },
+                            { id: "unread", label: "Unread" },
+                            { id: "recent", label: "Recent" },
+                            { id: "archived", label: "Archived" },
+                        ].map((tab) => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                className={`${styles.filterTab} ${
+                                    convFilter === tab.id
+                                        ? styles.filterTabActive
+                                        : ""
+                                }`}
+                                onClick={() => setConvFilter(tab.id)}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
+                    </div>
+
+                    {filteredConversations.length === 0 ? (
+                        <div className={styles.emptyCenter}>
+                            <div className={styles.emptyIcon}>
+                                <MessageSquare size={24} />
+                            </div>
+                            <p>No conversations found.</p>
+                        </div>
+                    ) : (
+                        <ul className={styles.convList}>
+                            {filteredConversations.map((conv) => {
+                                const p = conv.participant;
+                                return (
+                                    <li key={conv.id}>
+                                        <button
+                                            type="button"
+                                            className={`${styles.convItem} ${
+                                                activeConv?.id === conv.id
+                                                    ? styles.convItemActive
+                                                    : ""
+                                            }`}
+                                            onClick={() =>
+                                                openConversation(conv)
+                                            }
+                                        >
+                                            <Avatar user={p} showOnline />
+                                            <div className={styles.convInfo}>
+                                                <div
+                                                    className={
+                                                        styles.convTopRow
+                                                    }
+                                                >
+                                                    <span
+                                                        className={
+                                                            styles.convName
+                                                        }
+                                                    >
+                                                        {p?.name || "User"}
+                                                    </span>
+                                                    <span
+                                                        className={
+                                                            styles.convTime
+                                                        }
+                                                    >
+                                                        {formatTime(
+                                                            conv.lastMessageAt
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                <span
+                                                    className={styles.roleMini}
+                                                >
+                                                    {p?.role || ""}
+                                                </span>
+                                                <div
+                                                    className={
+                                                        styles.convBottomRow
+                                                    }
+                                                >
+                                                    <span
+                                                        className={
+                                                            styles.convPreview
+                                                        }
+                                                    >
+                                                        {conv.lastMessageText ||
+                                                            "No messages yet"}
+                                                    </span>
+                                                    {conv.unreadCount > 0 && (
+                                                        <span
+                                                            className={
+                                                                styles.unreadBadge
+                                                            }
+                                                        >
+                                                            {conv.unreadCount}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                </aside>
+
+                {/* ================= MIDDLE PANEL ================= */}
+                <section
+                    className={`${styles.chatPanel} ${
+                        !activeConv ? styles.chatHiddenMobile : ""
+                    }`}
+                >
+                    {!activeConv ? (
+                        <div className={styles.emptyCenter}>
+                            <div className={styles.emptyIcon}>
+                                <MessageSquare size={28} />
+                            </div>
+                            <h2>Alumni Portal Messaging</h2>
+                            <p>
+                                Select a conversation or start a new message
+                                with Admin, Alumni, or Students.
+                            </p>
+                        </div>
+                    ) : (
+                        <>
+                            <header className={styles.chatHeader}>
+                                <div className={styles.chatHeaderLeft}>
+                                    <button
+                                        type="button"
+                                        className={styles.backBtn}
+                                        onClick={() => setActiveConvId(null)}
+                                        aria-label="Back to conversations"
+                                    >
+                                        <ArrowLeft size={18} />
+                                    </button>
+                                    <Avatar
+                                        user={activeRecipient}
+                                        size={40}
+                                        showOnline
+                                    />
+                                    <div className={styles.chatHeaderMeta}>
+                                        <div
+                                            className={
+                                                styles.chatHeaderNameRow
+                                            }
+                                        >
+                                            <strong>
+                                                {activeRecipient?.name ||
+                                                    "User"}
+                                            </strong>
+                                            <span className={styles.roleBadge}>
+                                                {activeRecipient?.role ||
+                                                    "USER"}
+                                            </span>
+                                        </div>
+                                        <span
+                                            className={`${styles.presenceText} ${
+                                                activeRecipient?.online
+                                                    ? styles.presenceOnline
+                                                    : ""
+                                            }`}
+                                        >
+                                            {activeRecipient?.online
+                                                ? "Online"
+                                                : activeRecipient?.lastSeen
+                                                  ? `Last seen ${formatTime(activeRecipient.lastSeen)}`
+                                                  : "Offline"}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className={styles.chatHeaderActions}>
+                                    <button
+                                        type="button"
+                                        className={styles.iconBtn}
+                                        title="Search in conversation"
+                                        onClick={() =>
+                                            setShowChatSearch((p) => !p)
+                                        }
+                                    >
+                                        <Search size={17} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={styles.iconBtn}
+                                        title="Contact info"
+                                        onClick={() => setShowInfo((p) => !p)}
+                                    >
+                                        <Info size={17} />
+                                    </button>
+                                    <div className={styles.moreMenuWrap}>
+                                        <button
+                                            type="button"
+                                            className={styles.iconBtn}
+                                            onClick={() =>
+                                                setShowMoreMenu((p) => !p)
+                                            }
+                                        >
+                                            <MoreVertical size={17} />
+                                        </button>
+                                        {showMoreMenu && (
+                                            <div
+                                                className={styles.dropdownMenu}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={
+                                                        handleToggleArchive
+                                                    }
+                                                >
+                                                    <Archive size={15} />
+                                                    {activeConv.isArchived
+                                                        ? "Unarchive"
+                                                        : "Archive chat"}
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </header>
+
+                            {showChatSearch && (
+                                <div className={styles.chatSearchBar}>
+                                    <Search size={15} />
+                                    <input
+                                        type="text"
+                                        placeholder="Search messages in this chat..."
+                                        value={chatSearchQuery}
+                                        onChange={(e) =>
+                                            setChatSearchQuery(e.target.value)
+                                        }
+                                        autoFocus
+                                    />
+                                    <button
+                                        type="button"
+                                        className={styles.iconBtn}
+                                        onClick={() => {
+                                            setShowChatSearch(false);
+                                            setChatSearchQuery("");
+                                        }}
+                                    >
+                                        <X size={15} />
+                                    </button>
+                                </div>
+                            )}
+
+                            {isInitialMode && (
+                                <div className={styles.limitBanner}>
+                                    <span>
+                                        Initial messages: {myInitialCount}/{initialLimit}
+                                    </span>
+                                    <span>
+                                        {activeRecipient?.name || "Member"}: {otherInitialCount}/{initialLimit}
+                                    </span>
+                                </div>
+                            )}
+
+                            {activeConv?.justUnlocked && (
+                                <div
+                                    className={`${styles.limitBanner} ${styles.limitBannerUnlocked}`}
+                                >
+                                    <span>
+                                        Unlimited messaging unlocked for this conversation!
+                                    </span>
+                                </div>
+                            )}
+
+                            <div className={styles.messagesArea}>
+                                {activeMessages.length === 0 ? (
+                                    <div className={styles.emptyCenter}>
+                                        <p>
+                                            No messages yet. Say hello to{" "}
+                                            <strong>
+                                                {activeRecipient?.name}
+                                            </strong>
+                                            !
+                                        </p>
+                                    </div>
+                                ) : (
+                                    activeMessages.map((msg, idx) => {
+                                        const isOwn = msg.senderId === ME_ID;
+                                        const prev = activeMessages[idx - 1];
+                                        const dateLabel = formatDateLabel(
+                                            msg.createdAt
+                                        );
+                                        const showDate =
+                                            !prev ||
+                                            formatDateLabel(prev.createdAt) !==
+                                                dateLabel;
+                                        const isReadByOther =
+                                            (msg.readBy || []).length > 1;
+                                        const isDelivered =
+                                            (msg.deliveredTo || []).length > 1;
+
+                                        return (
+                                            <React.Fragment key={msg.id}>
+                                                {showDate && (
+                                                    <div
+                                                        className={
+                                                            styles.dateSeparator
+                                                        }
+                                                    >
+                                                        <span>{dateLabel}</span>
+                                                    </div>
+                                                )}
+
+                                                <div
+                                                    className={`${styles.msgRow} ${
+                                                        isOwn
+                                                            ? styles.msgRowOwn
+                                                            : styles.msgRowOther
+                                                    }`}
+                                                >
+                                                    <div
+                                                        className={`${styles.bubble} ${
+                                                            isOwn
+                                                                ? styles.bubbleOwn
+                                                                : styles.bubbleOther
+                                                        } ${
+                                                            msg.deletedAt
+                                                                ? styles.bubbleDeleted
+                                                                : ""
+                                                        }`}
+                                                    >
+                                                        {msg.replyTo && (
+                                                            <div
+                                                                className={
+                                                                    styles.replyQuote
+                                                                }
+                                                            >
+                                                                <strong>
+                                                                    {
+                                                                        msg
+                                                                            .replyTo
+                                                                            .senderName
+                                                                    }
+                                                                </strong>
+                                                                <span>
+                                                                    {msg.replyTo
+                                                                        .content ||
+                                                                        msg
+                                                                            .replyTo
+                                                                            .messageType}
+                                                                </span>
+                                                            </div>
+                                                        )}
+
+                                                        {msg.deletedAt ? (
+                                                            <p
+                                                                className={
+                                                                    styles.msgText
+                                                                }
+                                                            >
+                                                                This message was
+                                                                deleted
+                                                            </p>
+                                                        ) : (
+                                                            <>
+                                                                {msg.attachments?.some(
+                                                                    (a) =>
+                                                                        a.kind ===
+                                                                        "image"
+                                                                ) && (
+                                                                    <div
+                                                                        className={
+                                                                            styles.imageGrid
+                                                                        }
+                                                                    >
+                                                                        {msg.attachments
+                                                                            .filter(
+                                                                                (
+                                                                                    a
+                                                                                ) =>
+                                                                                    a.kind ===
+                                                                                    "image"
+                                                                            )
+                                                                            .map(
+                                                                                (
+                                                                                    img,
+                                                                                    i
+                                                                                ) => (
+                                                                                    <img
+                                                                                        key={
+                                                                                            i
+                                                                                        }
+                                                                                        src={
+                                                                                            img.url
+                                                                                        }
+                                                                                        alt={
+                                                                                            img.fileName
+                                                                                        }
+                                                                                        className={
+                                                                                            styles.msgImage
+                                                                                        }
+                                                                                        onClick={() =>
+                                                                                            setLightboxUrl(
+                                                                                                img.url
+                                                                                            )
+                                                                                        }
+                                                                                    />
+                                                                                )
+                                                                            )}
+                                                                    </div>
+                                                                )}
+
+                                                                {msg.attachments
+                                                                    ?.filter(
+                                                                        (a) =>
+                                                                            a.kind ===
+                                                                            "file"
+                                                                    )
+                                                                    .map(
+                                                                        (
+                                                                            doc,
+                                                                            i
+                                                                        ) => (
+                                                                            <a
+                                                                                key={
+                                                                                    i
+                                                                                }
+                                                                                href={
+                                                                                    doc.url
+                                                                                }
+                                                                                download={
+                                                                                    doc.fileName
+                                                                                }
+                                                                                onClick={(
+                                                                                    e
+                                                                                ) => {
+                                                                                    if (
+                                                                                        doc.url ===
+                                                                                        "#"
+                                                                                    ) {
+                                                                                        e.preventDefault();
+                                                                                        toast.info(
+                                                                                            `Preview file: ${doc.fileName}`
+                                                                                        );
+                                                                                    }
+                                                                                }}
+                                                                                className={
+                                                                                    styles.fileCard
+                                                                                }
+                                                                            >
+                                                                                <FileText
+                                                                                    size={
+                                                                                        20
+                                                                                    }
+                                                                                />
+                                                                                <div
+                                                                                    className={
+                                                                                        styles.fileMeta
+                                                                                    }
+                                                                                >
+                                                                                    <strong>
+                                                                                        {
+                                                                                            doc.fileName
+                                                                                        }
+                                                                                    </strong>
+                                                                                    <span>
+                                                                                        {formatFileSize(
+                                                                                            doc.fileSize
+                                                                                        )}
+                                                                                    </span>
+                                                                                </div>
+                                                                                <Download
+                                                                                    size={
+                                                                                        16
+                                                                                    }
+                                                                                />
+                                                                            </a>
+                                                                        )
+                                                                    )}
+
+                                                                {msg.content && (
+                                                                    <p
+                                                                        className={
+                                                                            styles.msgText
+                                                                        }
+                                                                    >
+                                                                        {renderTextWithLinks(
+                                                                            msg.content
+                                                                        )}
+                                                                    </p>
+                                                                )}
+
+                                                                {msg.linkPreview && (
+                                                                    <a
+                                                                        href={
+                                                                            msg
+                                                                                .linkPreview
+                                                                                .url
+                                                                        }
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        className={
+                                                                            styles.linkPreviewCard
+                                                                        }
+                                                                    >
+                                                                        <div
+                                                                            className={
+                                                                                styles.linkPreviewBody
+                                                                            }
+                                                                        >
+                                                                            <strong>
+                                                                                {msg
+                                                                                    .linkPreview
+                                                                                    .title ||
+                                                                                    msg
+                                                                                        .linkPreview
+                                                                                        .domain}
+                                                                            </strong>
+                                                                            {msg
+                                                                                .linkPreview
+                                                                                .description && (
+                                                                                <p>
+                                                                                    {
+                                                                                        msg
+                                                                                            .linkPreview
+                                                                                            .description
+                                                                                    }
+                                                                                </p>
+                                                                            )}
+                                                                            <span
+                                                                                className={
+                                                                                    styles.linkPreviewDomain
+                                                                                }
+                                                                            >
+                                                                                {
+                                                                                    msg
+                                                                                        .linkPreview
+                                                                                        .domain
+                                                                                }
+                                                                            </span>
+                                                                        </div>
+                                                                    </a>
+                                                                )}
+
+                                                                {msg.sharedPost && (
+                                                                    <div
+                                                                        className={
+                                                                            styles.sharedCard
+                                                                        }
+                                                                    >
+                                                                        <div
+                                                                            className={
+                                                                                styles.sharedCardHeader
+                                                                            }
+                                                                        >
+                                                                            <Avatar
+                                                                                user={
+                                                                                    msg
+                                                                                        .sharedPost
+                                                                                        .author
+                                                                                }
+                                                                                size={
+                                                                                    30
+                                                                                }
+                                                                            />
+                                                                            <div>
+                                                                                <strong>
+                                                                                    {msg
+                                                                                        .sharedPost
+                                                                                        .author
+                                                                                        ?.name ||
+                                                                                        "Alumni"}
+                                                                                </strong>
+                                                                                <span>
+                                                                                    {formatDateLabel(
+                                                                                        msg
+                                                                                            .sharedPost
+                                                                                            .createdAt
+                                                                                    )}
+                                                                                </span>
+                                                                            </div>
+                                                                        </div>
+                                                                        <p
+                                                                            className={
+                                                                                styles.sharedCardTitle
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                msg
+                                                                                    .sharedPost
+                                                                                    .title
+                                                                            }
+                                                                        </p>
+                                                                        <p
+                                                                            className={
+                                                                                styles.sharedCardExcerpt
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                msg
+                                                                                    .sharedPost
+                                                                                    .content
+                                                                            }
+                                                                        </p>
+                                                                        {msg
+                                                                            .sharedPost
+                                                                            .fileUrls?.[0] && (
+                                                                            <img
+                                                                                src={
+                                                                                    msg
+                                                                                        .sharedPost
+                                                                                        .fileUrls[0]
+                                                                                }
+                                                                                alt=""
+                                                                                className={
+                                                                                    styles.sharedCardThumb
+                                                                                }
+                                                                            />
+                                                                        )}
+                                                                        <button
+                                                                            type="button"
+                                                                            className={
+                                                                                styles.sharedCardBtn
+                                                                            }
+                                                                            onClick={() =>
+                                                                                navigate(
+                                                                                    basePath
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            Open
+                                                                            Post
+                                                                        </button>
+                                                                    </div>
+                                                                )}
+
+                                                                {msg.sharedProfile && (
+                                                                    <div
+                                                                        className={
+                                                                            styles.sharedCard
+                                                                        }
+                                                                    >
+                                                                        <div
+                                                                            className={
+                                                                                styles.sharedCardHeader
+                                                                            }
+                                                                        >
+                                                                            <Avatar
+                                                                                user={
+                                                                                    msg.sharedProfile
+                                                                                }
+                                                                                size={
+                                                                                    36
+                                                                                }
+                                                                            />
+                                                                            <div>
+                                                                                <strong>
+                                                                                    {
+                                                                                        msg
+                                                                                            .sharedProfile
+                                                                                            .name
+                                                                                    }
+                                                                                </strong>
+                                                                                <span>
+                                                                                    {
+                                                                                        msg
+                                                                                            .sharedProfile
+                                                                                            .role
+                                                                                    }
+                                                                                    {msg
+                                                                                        .sharedProfile
+                                                                                        .department
+                                                                                        ? ` • ${msg.sharedProfile.department}`
+                                                                                        : ""}
+                                                                                </span>
+                                                                            </div>
+                                                                        </div>
+                                                                        <button
+                                                                            type="button"
+                                                                            className={
+                                                                                styles.sharedCardBtn
+                                                                            }
+                                                                            onClick={() =>
+                                                                                navigate(
+                                                                                    `${basePath}/members`
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            View
+                                                                            Profile
+                                                                        </button>
+                                                                    </div>
+                                                                )}
+                                                            </>
+                                                        )}
+
+                                                        <div
+                                                            className={
+                                                                styles.msgMeta
+                                                            }
+                                                        >
+                                                            {msg.editedAt && (
+                                                                <span
+                                                                    className={
+                                                                        styles.editedLabel
+                                                                    }
+                                                                >
+                                                                    edited
+                                                                </span>
+                                                            )}
+                                                            <span>
+                                                                {formatTime(
+                                                                    msg.createdAt
+                                                                )}
+                                                            </span>
+                                                            {isOwn &&
+                                                                (isReadByOther ? (
+                                                                    <CheckCheck
+                                                                        size={13}
+                                                                        color="#f5b301"
+                                                                    />
+                                                                ) : isDelivered ? (
+                                                                    <CheckCheck
+                                                                        size={13}
+                                                                    />
+                                                                ) : (
+                                                                    <Check
+                                                                        size={13}
+                                                                    />
+                                                                ))}
+                                                        </div>
+
+                                                        {msg.reactions?.length >
+                                                            0 && (
+                                                            <div
+                                                                className={
+                                                                    styles.reactionsRow
+                                                                }
+                                                            >
+                                                                {Array.from(
+                                                                    new Set(
+                                                                        msg.reactions.map(
+                                                                            (
+                                                                                r
+                                                                            ) =>
+                                                                                r.emoji
+                                                                        )
+                                                                    )
+                                                                ).map(
+                                                                    (emoji) => (
+                                                                        <button
+                                                                            key={
+                                                                                emoji
+                                                                            }
+                                                                            type="button"
+                                                                            className={
+                                                                                styles.reactionChip
+                                                                            }
+                                                                            onClick={() =>
+                                                                                handleReact(
+                                                                                    msg.id,
+                                                                                    emoji
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                emoji
+                                                                            }{" "}
+                                                                            {
+                                                                                msg.reactions.filter(
+                                                                                    (
+                                                                                        r
+                                                                                    ) =>
+                                                                                        r.emoji ===
+                                                                                        emoji
+                                                                                )
+                                                                                    .length
+                                                                            }
+                                                                        </button>
+                                                                    )
+                                                                )}
+                                                            </div>
+                                                        )}
+
+                                                        {reactTargetId ===
+                                                            msg.id && (
+                                                            <div
+                                                                className={
+                                                                    styles.reactionPopover
+                                                                }
+                                                            >
+                                                                {QUICK_EMOJIS.slice(
+                                                                    0,
+                                                                    6
+                                                                ).map((em) => (
+                                                                    <button
+                                                                        key={em}
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleReact(
+                                                                                msg.id,
+                                                                                em
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        {em}
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    {!msg.deletedAt && (
+                                                        <div
+                                                            className={
+                                                                styles.msgActions
+                                                            }
+                                                        >
+                                                            <button
+                                                                type="button"
+                                                                className={
+                                                                    styles.msgActionBtn
+                                                                }
+                                                                title="React"
+                                                                onClick={() =>
+                                                                    setReactTargetId(
+                                                                        (id) =>
+                                                                            id ===
+                                                                            msg.id
+                                                                                ? null
+                                                                                : msg.id
+                                                                    )
+                                                                }
+                                                            >
+                                                                <Smile size={13} />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={
+                                                                    styles.msgActionBtn
+                                                                }
+                                                                title="Reply"
+                                                                onClick={() => {
+                                                                    setReplyingTo(
+                                                                        msg
+                                                                    );
+                                                                    setEditingMsg(
+                                                                        null
+                                                                    );
+                                                                }}
+                                                            >
+                                                                <Reply size={13} />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={
+                                                                    styles.msgActionBtn
+                                                                }
+                                                                title="Forward"
+                                                                onClick={() => {
+                                                                    setForwardMsg(
+                                                                        msg
+                                                                    );
+                                                                    setPickerQuery(
+                                                                        ""
+                                                                    );
+                                                                    setModalType(
+                                                                        "forward"
+                                                                    );
+                                                                }}
+                                                            >
+                                                                <Forward
+                                                                    size={13}
+                                                                />
+                                                            </button>
+                                                            {msg.content && (
+                                                                <button
+                                                                    type="button"
+                                                                    className={
+                                                                        styles.msgActionBtn
+                                                                    }
+                                                                    title="Copy"
+                                                                    onClick={() => {
+                                                                        navigator.clipboard?.writeText(
+                                                                            msg.content
+                                                                        );
+                                                                        toast.success(
+                                                                            "Copied"
+                                                                        );
+                                                                    }}
+                                                                >
+                                                                    <Copy
+                                                                        size={13}
+                                                                    />
+                                                                </button>
+                                                            )}
+                                                            {isOwn && (
+                                                                <>
+                                                                    {msg.content && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className={
+                                                                                styles.msgActionBtn
+                                                                            }
+                                                                            title="Edit"
+                                                                            onClick={() => {
+                                                                                setEditingMsg(
+                                                                                    msg
+                                                                                );
+                                                                                setDraft(
+                                                                                    msg.content
+                                                                                );
+                                                                                setReplyingTo(
+                                                                                    null
+                                                                                );
+                                                                            }}
+                                                                        >
+                                                                            <Pencil
+                                                                                size={
+                                                                                    13
+                                                                                }
+                                                                            />
+                                                                        </button>
+                                                                    )}
+                                                                    <button
+                                                                        type="button"
+                                                                        className={
+                                                                            styles.msgActionBtn
+                                                                        }
+                                                                        title="Delete"
+                                                                        onClick={() =>
+                                                                            handleDeleteMsg(
+                                                                                msg
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Trash2
+                                                                            size={
+                                                                                13
+                                                                            }
+                                                                        />
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </React.Fragment>
+                                        );
+                                    })
+                                )}
+                                <div ref={endRef} />
+                            </div>
+
+                            {/* Composer */}
+                            <div className={styles.composerWrapper}>
+                                {isLimitReached && !editingMsg && (
+                                    <div className={styles.limitReachedNotice}>
+                                        You have reached your initial 3-message
+                                        limit. You can continue messaging once
+                                        the other member completes their initial
+                                        replies.
+                                    </div>
+                                )}
+
+                                {(replyingTo || editingMsg) && (
+                                    <div className={styles.stripBar}>
+                                        <p>
+                                            <strong>
+                                                {editingMsg
+                                                    ? "Editing message: "
+                                                    : `Replying to ${replyingTo?.senderId === ME_ID ? "You" : activeRecipient?.name || "User"}: `}
+                                            </strong>
+                                            {(editingMsg || replyingTo)
+                                                ?.content || "Attachment"}
+                                        </p>
+                                        <button
+                                            type="button"
+                                            className={styles.iconBtn}
+                                            onClick={() => {
+                                                setReplyingTo(null);
+                                                setEditingMsg(null);
+                                                if (editingMsg) setDraft("");
+                                            }}
+                                        >
+                                            <X size={14} />
+                                        </button>
+                                    </div>
+                                )}
+
+                                {pendingFiles.length > 0 && (
+                                    <div className={styles.pendingFilesRow}>
+                                        {pendingFiles.map((file, idx) => (
+                                            <span
+                                                key={idx}
+                                                className={
+                                                    styles.pendingFileChip
+                                                }
+                                            >
+                                                {file.type.startsWith(
+                                                    "image/"
+                                                ) ? (
+                                                    <img
+                                                        src={URL.createObjectURL(
+                                                            file
+                                                        )}
+                                                        alt=""
+                                                    />
+                                                ) : (
+                                                    <FileText size={14} />
+                                                )}
+                                                <span>{file.name}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setPendingFiles((p) =>
+                                                            p.filter(
+                                                                (_, i) =>
+                                                                    i !== idx
+                                                            )
+                                                        )
+                                                    }
+                                                >
+                                                    <X size={12} />
+                                                </button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+
+                                <div className={styles.composerRow}>
+                                    <button
+                                        type="button"
+                                        className={styles.iconBtn}
+                                        title="Attach"
+                                        onClick={() => {
+                                            setShowAttachMenu((p) => !p);
+                                            setShowEmojiPicker(false);
+                                        }}
+                                    >
+                                        <Paperclip size={18} />
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        className={styles.iconBtn}
+                                        title="Emoji"
+                                        onClick={() => {
+                                            setShowEmojiPicker((p) => !p);
+                                            setShowAttachMenu(false);
+                                        }}
+                                    >
+                                        <Smile size={18} />
+                                    </button>
+
+                                    {showAttachMenu && (
+                                        <div className={styles.attachMenu}>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    imgInputRef.current?.click()
+                                                }
+                                            >
+                                                <ImageIcon size={16} />
+                                                Images (JPG, PNG, WEBP)
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    docInputRef.current?.click()
+                                                }
+                                            >
+                                                <FileText size={16} />
+                                                Documents (PDF, DOC, PPT...)
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setShowAttachMenu(false);
+                                                    setPickerQuery("");
+                                                    setModalType("post");
+                                                }}
+                                            >
+                                                <Share2 size={16} />
+                                                Share Portal Post
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setShowAttachMenu(false);
+                                                    setPickerQuery("");
+                                                    setModalType("profile");
+                                                }}
+                                            >
+                                                <User size={16} />
+                                                Share User Profile
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {showEmojiPicker && (
+                                        <div className={styles.emojiPicker}>
+                                            {QUICK_EMOJIS.map((em) => (
+                                                <button
+                                                    key={em}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setDraft(
+                                                            (d) => d + em
+                                                        );
+                                                        setShowEmojiPicker(
+                                                            false
+                                                        );
+                                                    }}
+                                                >
+                                                    {em}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    <input
+                                        ref={imgInputRef}
+                                        type="file"
+                                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                                        multiple
+                                        className={styles.hiddenInput}
+                                        onChange={handleFileSelect}
+                                    />
+                                    <input
+                                        ref={docInputRef}
+                                        type="file"
+                                        accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"
+                                        multiple
+                                        className={styles.hiddenInput}
+                                        onChange={handleFileSelect}
+                                    />
+
+                                    <textarea
+                                        rows={1}
+                                        className={styles.composerInput}
+                                        placeholder={
+                                            isLimitReached && !editingMsg
+                                                ? "Initial 3-message limit reached"
+                                                : "Type a message, paste a link..."
+                                        }
+                                        disabled={isLimitReached && !editingMsg}
+                                        value={draft}
+                                        onChange={(e) =>
+                                            setDraft(e.target.value)
+                                        }
+                                        onKeyDown={(e) => {
+                                            if (
+                                                e.key === "Enter" &&
+                                                !e.shiftKey
+                                            ) {
+                                                e.preventDefault();
+                                                handleSend();
+                                            }
+                                        }}
+                                    />
+
+                                    <button
+                                        type="button"
+                                        className={styles.sendBtn}
+                                        onClick={() => handleSend()}
+                                        disabled={
+                                            (isLimitReached && !editingMsg) ||
+                                            (!draft.trim() &&
+                                                pendingFiles.length === 0)
+                                        }
+                                    >
+                                        <Send size={17} />
+                                    </button>
+                                </div>
+                            </div>
+                        </>
+                    )}
+                </section>
+
+                {/* ================= RIGHT PANEL ================= */}
+                {showInfo && activeConv && (
+                    <aside className={styles.infoPanel}>
+                        <div className={styles.infoHeader}>
+                            <h3>Contact Info</h3>
+                            <button
+                                type="button"
+                                className={styles.iconBtn}
+                                onClick={() => setShowInfo(false)}
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+
+                        <div className={styles.infoProfile}>
+                            <div className={styles.infoAvatarWrap}>
+                                <Avatar
+                                    user={activeRecipient}
+                                    size={78}
+                                    showOnline
+                                />
+                            </div>
+                            <h4>{activeRecipient?.name || "User"}</h4>
+                            <span className={styles.roleBadge}>
+                                {activeRecipient?.role || "USER"}
+                            </span>
+                            {activeRecipient?.department && (
+                                <p>{activeRecipient.department}</p>
+                            )}
+                            {activeRecipient?.batch && (
+                                <p>Batch {activeRecipient.batch}</p>
+                            )}
+                        </div>
+
+                        <div className={styles.infoTabs}>
+                            {[
+                                {
+                                    id: "media",
+                                    label: `Media (${sharedMedia.length})`,
+                                },
+                                {
+                                    id: "docs",
+                                    label: `Docs (${sharedDocs.length})`,
+                                },
+                                {
+                                    id: "links",
+                                    label: `Links (${sharedLinks.length})`,
+                                },
+                            ].map((t) => (
+                                <button
+                                    key={t.id}
+                                    type="button"
+                                    className={`${styles.infoTab} ${
+                                        infoTab === t.id
+                                            ? styles.infoTabActive
+                                            : ""
+                                    }`}
+                                    onClick={() => setInfoTab(t.id)}
+                                >
+                                    {t.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {infoTab === "media" && (
+                            <div className={styles.mediaGrid}>
+                                {sharedMedia.map((m, i) => (
+                                    <img
+                                        key={i}
+                                        src={m.url}
+                                        alt=""
+                                        className={styles.mediaThumb}
+                                        onClick={() => setLightboxUrl(m.url)}
+                                    />
+                                ))}
+                            </div>
+                        )}
+
+                        {infoTab === "docs" && (
+                            <div className={styles.infoList}>
+                                {sharedDocs.map((d, i) => (
+                                    <a
+                                        key={i}
+                                        href={d.url}
+                                        onClick={(e) => {
+                                            if (d.url === "#") {
+                                                e.preventDefault();
+                                                toast.info(
+                                                    `Preview file: ${d.fileName}`
+                                                );
+                                            }
+                                        }}
+                                        className={styles.infoListItem}
+                                    >
+                                        <FileText size={15} />
+                                        <span>{d.fileName}</span>
+                                    </a>
+                                ))}
+                            </div>
+                        )}
+
+                        {infoTab === "links" && (
+                            <div className={styles.infoList}>
+                                {sharedLinks.map((l, i) => (
+                                    <a
+                                        key={i}
+                                        href={l.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={styles.infoListItem}
+                                    >
+                                        <ExternalLink size={15} />
+                                        <span>{l.title || l.domain}</span>
+                                    </a>
+                                ))}
+                            </div>
+                        )}
+                    </aside>
+                )}
+            </div>
+
+            {/* ================= PICKER MODALS ================= */}
+            {modalType && (
+                <div
+                    className={styles.modalOverlay}
+                    onClick={() => setModalType(null)}
+                >
+                    <div
+                        className={styles.modalCard}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className={styles.modalHeader}>
+                            <h3>
+                                {modalType === "new"
+                                    ? "New Message"
+                                    : modalType === "post"
+                                      ? "Share Portal Post"
+                                      : modalType === "profile"
+                                        ? "Share User Profile"
+                                        : "Forward Message"}
+                            </h3>
+                            <button
+                                type="button"
+                                className={styles.iconBtn}
+                                onClick={() => setModalType(null)}
+                            >
+                                <X size={17} />
+                            </button>
+                        </div>
+
+                        <div className={styles.searchWrap}>
+                            <div className={styles.searchBox}>
+                                <Search size={15} />
+                                <input
+                                    type="text"
+                                    placeholder={
+                                        modalType === "post"
+                                            ? "Search posts..."
+                                            : "Search by name, department, role, batch..."
+                                    }
+                                    value={pickerQuery}
+                                    onChange={(e) =>
+                                        setPickerQuery(e.target.value)
+                                    }
+                                    autoFocus
+                                />
+                            </div>
+                        </div>
+
+                        <div className={styles.modalBody}>
+                            {pickerItems.length === 0 ? (
+                                <div className={styles.emptyCenter}>
+                                    <p>No results found.</p>
+                                </div>
+                            ) : (
+                                pickerItems.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        className={styles.pickerItem}
+                                        onClick={() => {
+                                            if (modalType === "new") {
+                                                handleStartNewChat(item);
+                                            } else if (
+                                                modalType === "forward"
+                                            ) {
+                                                handleForwardToUser(item);
+                                            } else if (modalType === "post") {
+                                                handleSend({
+                                                    messageType: "sharedPost",
+                                                    sharedPost: item,
+                                                });
+                                                setModalType(null);
+                                            } else if (
+                                                modalType === "profile"
+                                            ) {
+                                                handleSend({
+                                                    messageType:
+                                                        "sharedProfile",
+                                                    sharedProfile: item,
+                                                });
+                                                setModalType(null);
+                                            }
+                                        }}
+                                    >
+                                        {modalType === "post" ? (
+                                            <div className={styles.pickerMeta}>
+                                                <strong>{item.title}</strong>
+                                                <span>
+                                                    {item.author?.name ||
+                                                        "Alumni"}
+                                                    {item.company
+                                                        ? ` • ${item.company}`
+                                                        : ""}
+                                                </span>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <Avatar
+                                                    user={item}
+                                                    size={38}
+                                                    showOnline
+                                                />
+                                                <div
+                                                    className={
+                                                        styles.pickerMeta
+                                                    }
+                                                >
+                                                    <strong>{item.name}</strong>
+                                                    <span>
+                                                        {item.role}
+                                                        {item.department
+                                                            ? ` • ${item.department}`
+                                                            : ""}
+                                                        {item.batch
+                                                            ? ` • ${item.batch}`
+                                                            : ""}
+                                                    </span>
+                                                </div>
+                                            </>
+                                        )}
+                                    </button>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ================= IMAGE LIGHTBOX ================= */}
+            {lightboxUrl && (
+                <div
+                    className={styles.lightboxOverlay}
+                    onClick={() => setLightboxUrl(null)}
+                >
+                    <img
+                        src={lightboxUrl}
+                        alt="Preview"
+                        onClick={(e) => e.stopPropagation()}
+                    />
+                    <div className={styles.lightboxActions}>
+                        <a
+                            href={lightboxUrl}
+                            download
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.newMsgBtn}
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <Download size={15} />
+                            Download
+                        </a>
+                        <button
+                            type="button"
+                            className={styles.newMsgBtn}
+                            onClick={() => setLightboxUrl(null)}
+                        >
+                            <X size={15} />
+                            Close
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default Messages;

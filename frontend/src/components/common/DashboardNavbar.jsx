@@ -520,22 +520,6 @@ const Navbar = () => {
 
       {
 
-        id: "messages",
-
-        label: "Message",
-
-        icon: MessageCircle,
-
-        path: "/admin/messages",
-
-        type: "route",
-
-      },
-
-
-
-      {
-
         id: "notifications",
 
         label: "Notification",
