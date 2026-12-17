@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import {
   UserRound,
@@ -7,6 +8,7 @@ import {
   MapPin,
   BriefcaseBusiness,
   FileText,
+  Bookmark,
   Pencil,
   Save,
   X,
@@ -218,6 +220,9 @@ const mapBackendToProfile = (responseData, role, sessionUser, previous) => {
     },
 
     posts: Array.isArray(source.posts) ? source.posts : old.posts || [],
+    savedPosts: Array.isArray(source.savedPosts)
+      ? source.savedPosts
+      : old.savedPosts || [],
   };
 };
 
@@ -279,6 +284,7 @@ const STUDENT_NAVIGATION = [
   { id: "education", label: "Education Details", icon: GraduationCap },
   { id: "address", label: "Address Details", icon: MapPin },
   { id: "status", label: "Current Status", icon: BriefcaseBusiness },
+  { id: "saved", label: "Saved Posts", icon: Bookmark },
 ];
 
 const ALUMNI_NAVIGATION = [
@@ -295,6 +301,7 @@ const ADMIN_NAVIGATION = [
 ========================================================= */
 
 const Profile = () => {
+  const navigate = useNavigate();
   const sessionUser = useMemo(() => getSessionUser(), []);
 
   const role = String(sessionUser?.role || "STUDENT").toUpperCase();
@@ -860,6 +867,73 @@ const Profile = () => {
     </section>
   );
 
+  const renderSavedPosts = () => {
+    const feedBase =
+      userRole === "ADMIN"
+        ? "/admin"
+        : userRole === "ALUMNI"
+          ? "/alumni"
+          : "/student";
+    const savedList = profile.savedPosts || [];
+
+    return (
+      <section className={styles.card}>
+        <div className={styles.cardHeader}>
+          <div>
+            <h2>Saved Posts</h2>
+            <p>Opportunities and posts you bookmarked from the feed.</p>
+          </div>
+        </div>
+
+        {savedList.length > 0 ? (
+          <div className={styles.postsGrid}>
+            {savedList.map((post, index) => (
+              <article key={post.id || index} className={styles.postCard}>
+                <div className={styles.postTop}>
+                  <div className={styles.postBadge}>
+                    <Bookmark size={13} />
+                    {post.type || "SAVED POST"}
+                  </div>
+
+                  <span className={styles.postDate}>
+                    <Clock size={14} />
+                    {post.createdAt
+                      ? new Date(post.createdAt).toLocaleDateString()
+                      : ""}
+                  </span>
+                </div>
+
+                <h3>{post.title || post.role || "Saved Opportunity"}</h3>
+                <p>{post.content || ""}</p>
+
+                <div className={styles.postFooter}>
+                  <span>
+                    {post.company ? `${post.company} • ` : ""}
+                    {post.authorName || "Alumni"}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.viewPostButton}
+                    onClick={() => navigate(`${feedBase}#job-${post.id}`)}
+                  >
+                    View Post
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className={styles.emptyPosts}>
+            <Bookmark size={32} />
+            <h3>No saved posts yet</h3>
+            <p>Bookmark posts from the feed to find them here anytime.</p>
+          </div>
+        )}
+      </section>
+    );
+  };
+
   /* =========================================================
      LOADING
   ========================================================= */
@@ -1033,6 +1107,7 @@ const Profile = () => {
             {activePage === "education" && !isAdmin && renderEducationDetails()}
             {activePage === "address" && !isAdmin && renderAddressDetails()}
             {activePage === "status" && !isAdmin && renderCurrentStatus()}
+            {activePage === "saved" && !isAdmin && renderSavedPosts()}
             {activePage === "posts" && userRole === "ALUMNI" && renderPosts()}
           </div>
         </main>

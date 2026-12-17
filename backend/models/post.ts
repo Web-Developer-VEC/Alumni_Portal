@@ -44,7 +44,11 @@ export interface IPost extends Document {
   applyLabel?: string;
 
   views: number;
+  viewedBy: Types.ObjectId[];
   likes: number;
+  likedBy: Types.ObjectId[];
+  shares: number;
+  sharedBy: Types.ObjectId[];
   comments: IComment[];
 }
 
@@ -83,7 +87,11 @@ export const postSchema = new Schema<IPost>(
     applyLabel: { type: String },
 
     views: { type: Number, default: 0 },
+    viewedBy: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
     likes: { type: Number, default: 0 },
+    likedBy: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+    shares: { type: Number, default: 0 },
+    sharedBy: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
     comments: { type: [commentSchema], default: [] },
   },
   { timestamps: true }

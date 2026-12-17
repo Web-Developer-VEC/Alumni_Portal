@@ -107,8 +107,8 @@ export const googleLogin = async (
       role: payload.role,
     };
 
-    // Successful login
-    res.redirect(`${clientUrl}/${payload.role==="ALUMNI" ? "alumni": payload.role==="STUDENT" ? "student" : payload.role ==="ADMIN" ? "admin" : ""}`);
+    // Successful login — redirect to /login?token=... so the frontend stores the JWT in sessionStorage
+    res.redirect(`${clientUrl}/login?token=${encodeURIComponent(token)}`);
   } catch (error) {
     console.error("Error in googleLogin:", error);
 

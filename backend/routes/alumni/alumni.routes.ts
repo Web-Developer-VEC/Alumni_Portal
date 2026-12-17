@@ -11,6 +11,7 @@ const router = express.Router();
 router.post("/complete-profile", uploadProfilePic, completeProfile);
 
 router.get("/details", getAllAlumniDetails);
+router.get("/recommended", getAllAlumniDetails);
 router.get("/id", getAlumniById);
 
 export default router;

@@ -7,7 +7,8 @@ import heroBg from "../../assets/jobpostheroimg.jpg"
 import styles from "./post.module.css";
 
 import api from "../../api/api";
-import { getUser, getRole } from "../../api/session";
+import { getUser, getRole, getToken } from "../../api/session";
+import { fetchConversations, sendMessageApi } from "../../api/messages";
 
 // pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -114,11 +115,16 @@ function mapPostToJob(p) {
     applyLabel: p.applyLabel,
     views: p.views || 0,
     likes: p.likes || 0,
+    liked: Boolean(p.isLiked),
+    saved: Boolean(p.isSaved),
+    recommendationScore: p.recommendationScore || 0,
+    recommendationReason: p.recommendationReason || "",
     comments: (p.comments || []).map((c) => {
       const u = c.user && typeof c.user === "object" ? c.user : {};
       return {
         id: c._id,
-        user: u.name || u.fullName || u.username || "User",
+        userId: u._id || (typeof c.user === "string" ? c.user : undefined),
+        user: u.displayName || u.name || u.fullName || u.username || "User",
         tag: u.batch || "",
         text: c.text,
       };
@@ -129,6 +135,9 @@ function mapPostToJob(p) {
 function usePosts() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -138,12 +147,17 @@ function usePosts() {
       try {
         setLoading(true);
         setError(null);
-        const res = await api.get("/posts/", { signal: controller.signal });
+        const res = await api.get("/posts/feed", {
+          params: { mode: "recommended", page: 1, limit: 10 },
+          signal: controller.signal,
+        });
         const data = res.data;
         const list = Array.isArray(data)
           ? data
           : data?.posts || data?.data || [];
         setJobs(list.map(mapPostToJob));
+        setPage(1);
+        setHasMore(Boolean(data?.hasMore));
       } catch (err) {
         if (err.code === "ERR_CANCELED" || err.name === "CanceledError") return;
         setError(
@@ -156,7 +170,42 @@ function usePosts() {
     return () => controller.abort();
   }, [reloadKey]);
 
-  return { jobs, loading, error, reload: () => setReloadKey((k) => k + 1) };
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    try {
+      setLoadingMore(true);
+      const res = await api.get("/posts/feed", {
+        params: { mode: "recommended", page: nextPage, limit: 10 },
+      });
+      const data = res.data;
+      const list = Array.isArray(data)
+        ? data
+        : data?.posts || data?.data || [];
+      setJobs((prev) => {
+        const seenIds = new Set(prev.map((j) => j.id));
+        const nextItems = list.map(mapPostToJob).filter((j) => !seenIds.has(j.id));
+        return [...prev, ...nextItems];
+      });
+      setPage(nextPage);
+      setHasMore(Boolean(data?.hasMore));
+    } catch (err) {
+      console.error("Failed to load more posts:", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  return {
+    jobs,
+    setJobs,
+    loading,
+    loadingMore,
+    hasMore,
+    loadMore,
+    error,
+    reload: () => setReloadKey((k) => k + 1),
+  };
 }
 
 const REPORT_REASONS = [
@@ -807,6 +856,7 @@ function ShareModal({ job, conversations = [], onClose, onSend, showToast }) {
           text: shareText,
           url: shareUrl,
         });
+        api.post(`/posts/${job.id}/share`).catch(() => {});
         close();
       } catch (err) {
         if (err?.name !== "AbortError") {
@@ -1466,6 +1516,48 @@ function ImageLightbox({ images, index, onChange, onClose, alt }) {
   );
 }
 
+function ExpandableDescription({ text }) {
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const pRef = useRef(null);
+
+  useEffect(() => {
+    const check = () => {
+      const el = pRef.current;
+      if (!el || expanded) return;
+      setCanExpand(el.scrollHeight > el.clientHeight + 2);
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [text, expanded]);
+
+  if (!text) return null;
+
+  return (
+    <>
+      <p
+        ref={pRef}
+        className={cx(
+          styles.descriptionText,
+          !expanded && styles.descriptionClamped,
+        )}
+      >
+        {text}
+      </p>
+      {(canExpand || expanded) && (
+        <button
+          type="button"
+          className={styles.readMoreBtn}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? "Show less" : "Read more"}
+        </button>
+      )}
+    </>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Job card                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -1507,9 +1599,13 @@ function CommentText({ text }) {
 }
 
 function JobCard({ job, conversations, onReport, showToast }) {
-  const [liked, setLiked] = useState(false);
+  const currentUser = getUser();
+  const myId = currentUser?.id || currentUser?._id;
+  const isAdmin =
+    String(getRole() || currentUser?.role || "").toUpperCase() === "ADMIN";
+  const [liked, setLiked] = useState(Boolean(job.liked));
   const [likes, setLikes] = useState(job.likes);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(Boolean(job.saved));
   const [comments, setComments] = useState(job.comments || []);
   const [showComments, setShowComments] = useState(false);
   const [draft, setDraft] = useState("");
@@ -1566,41 +1662,92 @@ function JobCard({ job, conversations, onReport, showToast }) {
     return () => document.removeEventListener("pointerdown", handler);
   }, [showComments]);
 
-  const toggleLike = () => {
-    setLiked((v) => !v);
-    setLikes((n) => (liked ? n - 1 : n + 1));
+  const toggleLike = async () => {
+    const prevLiked = liked;
+    const prevLikes = likes;
+    setLiked(!prevLiked);
+    setLikes(prevLiked ? Math.max(0, prevLikes - 1) : prevLikes + 1);
+    try {
+      const res = await api.post("/posts/like/toggle", { postId: job.id });
+      if (typeof res.data?.liked === "boolean") setLiked(res.data.liked);
+      if (typeof res.data?.likes === "number") setLikes(res.data.likes);
+    } catch (err) {
+      setLiked(prevLiked);
+      setLikes(prevLikes);
+      showToast(err.response?.data?.message || "Failed to update like");
+    }
   };
 
   const copyLink = () => {
     const url = `${window.location.origin}${window.location.pathname}#job-${job.id}`;
     navigator.clipboard?.writeText(url);
+    api.post(`/posts/${job.id}/share`).catch(() => {});
     showToast(`Link copied for ${job.company} ${job.role}`);
     setMenuOpen(false);
   };
 
-  const handleShare = () => setShareOpen(true);
-
-  const toggleBookmark = () => {
-    setSaved((v) => {
-      showToast(
-        v
-          ? "Removed from saved opportunities"
-          : "Opportunity bookmarked successfully",
-      );
-      return !v;
-    });
-    setMenuOpen(false);
+  const handleShare = () => {
+    setShareOpen(true);
+    api.post(`/posts/${job.id}/view`).catch(() => {});
   };
 
-  const addComment = (e) => {
+  const toggleBookmark = async () => {
+    const prevSaved = saved;
+    setSaved(!prevSaved);
+    setMenuOpen(false);
+    try {
+      const res = await api.post(`/posts/${job.id}/save`);
+      const nextSaved = Boolean(res.data?.saved);
+      setSaved(nextSaved);
+      showToast(
+        nextSaved
+          ? "Post saved to your profile"
+          : "Removed from saved posts",
+      );
+    } catch (err) {
+      setSaved(prevSaved);
+      showToast(err.response?.data?.message || "Failed to save post");
+    }
+  };
+
+  const addComment = async (e) => {
     e.preventDefault();
-    if (!draft.trim()) return;
-    setComments((c) => [
-      ...c,
-      { id: Date.now(), user: "You", tag: "You", text: draft.trim() },
-    ]);
-    setDraft("");
-    showToast("Comment published to alumni thread");
+    const text = draft.trim();
+    if (!text) return;
+    try {
+      const res = await api.post("/posts/comments", {
+        postId: job.id,
+        text,
+      });
+      const created = res.data?.comment;
+      const u = created?.user && typeof created.user === "object" ? created.user : {};
+      setComments((c) => [
+        ...c,
+        {
+          id: created?._id || Date.now(),
+          userId: u._id || myId,
+          user: u.displayName || u.name || u.username || "You",
+          tag: "",
+          text: created?.text || text,
+        },
+      ]);
+      setDraft("");
+      showToast("Comment published to alumni thread");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Failed to publish comment");
+    }
+  };
+
+  const handleDeleteComment = async (commentId) => {
+    try {
+      await api.delete("/posts/comments", {
+        data: { postId: job.id, commentId },
+      });
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      showToast("Comment deleted");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Failed to delete comment");
+    }
   };
 
   return (
@@ -1769,10 +1916,18 @@ function JobCard({ job, conversations, onReport, showToast }) {
 
       {!job.pdf && currentImage && (
         <div className={styles.heroBottomBar}>
-          <div>
-            <div className={styles.heroCompanyLabel}>{job.company}</div>
-            <h2 className={styles.heroRoleHeading}>{job.role}</h2>
-          </div>
+          {job.company && (
+            <div className={styles.heroInfoBox}>
+              <span className={styles.heroCompanyLabel}>Company Name</span>
+              <strong className={styles.heroRoleHeading}>{job.company}</strong>
+            </div>
+          )}
+          {job.role && (
+            <div className={styles.heroInfoBox}>
+              <span className={styles.heroCompanyLabel}>Job Role</span>
+              <strong className={styles.heroRoleHeading}>{job.role}</strong>
+            </div>
+          )}
           {(job.directReferral || job.highVolumeReferrals) && (
             <div className={styles.heroReferralPill}>
               <Icon
@@ -1839,9 +1994,7 @@ function JobCard({ job, conversations, onReport, showToast }) {
           </div>
         )}
 
-        {job.description && (
-          <p className={styles.descriptionText}>{job.description}</p>
-        )}
+        {job.description && <ExpandableDescription text={job.description} />}
 
         {job.tags?.length > 0 && (
           <div className={styles.tagsRow}>
@@ -1977,6 +2130,23 @@ function JobCard({ job, conversations, onReport, showToast }) {
                         {c.tag && (
                           <span className={styles.commentTag}>{c.tag}</span>
                         )}
+                        {(isAdmin || (myId && c.userId === myId)) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteComment(c.id)}
+                            style={{
+                              marginLeft: "auto",
+                              border: "none",
+                              background: "transparent",
+                              color: "#dc2626",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                       <CommentText text={c.text} />
                     </div>
@@ -2030,9 +2200,25 @@ function JobCard({ job, conversations, onReport, showToast }) {
           job={job}
           conversations={conversations}
           onClose={() => setShareOpen(false)}
-          onSend={() => {
-            // Wire into your DM send call, e.g.
-            // api.post("/messages", { to: contact.id, postId: sharedJob.id })
+          onSend={async (contact, sharedJob) => {
+            if (!contact?.receiverId) return;
+            try {
+              await sendMessageApi({
+                receiverId: contact.receiverId,
+                messageType: "sharedPost",
+                sharedPost: {
+                  id: sharedJob.id,
+                  title: sharedJob.role,
+                  company: sharedJob.company,
+                  author: { name: sharedJob.alumni?.name || "Alumni" },
+                },
+              });
+              api.post(`/posts/${sharedJob.id}/share`).catch(() => {});
+            } catch (err) {
+              showToast(
+                err.response?.data?.message || "Failed to share post in message"
+              );
+            }
           }}
           showToast={showToast}
         />
@@ -2506,7 +2692,86 @@ function FilterSidebar({
 /* -------------------------------------------------------------------------- */
 export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const navigate = useNavigate();
-  const { jobs, loading, error, reload } = usePosts();
+  const { jobs, setJobs, loading, loadingMore, hasMore, loadMore, error, reload } = usePosts();
+  const [loadedConversations, setLoadedConversations] = useState([]);
+  const loadMoreRef = useRef(null);
+
+  useEffect(() => {
+    if (conversations.length > 0 || !getToken()) return;
+    const me = getUser();
+    const myId = me?.id || me?._id;
+    fetchConversations("all")
+      .then((res) => {
+        const mapped = (res?.conversations || [])
+          .filter((c) => c.status !== "REJECTED" && c.status !== "BLOCKED")
+          .map((c) => {
+            const other =
+              (c.participants || []).find((p) => (p._id || p.id) !== myId) ||
+              c.participants?.[0] ||
+              {};
+            return {
+              id: c._id,
+              receiverId: other._id || other.id,
+              name: other.displayName || other.name || other.email || "User",
+              avatar: other.profilePic || "",
+              role: other.role || "",
+              lastMessageAt: c.lastMessageAt || c.updatedAt,
+            };
+          })
+          .filter((c) => c.receiverId);
+        setLoadedConversations(mapped);
+      })
+      .catch(() => {});
+  }, [conversations]);
+
+  const effectiveConversations =
+    conversations.length > 0 ? conversations : loadedConversations;
+
+  useEffect(() => {
+    if (loading) return;
+    const hash = window.location.hash;
+    if (!hash || !hash.startsWith("#job-")) return;
+    const targetId = hash.slice(5);
+    const scrollToTarget = () => {
+      const el = document.getElementById(`job-${targetId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        return true;
+      }
+      return false;
+    };
+
+    if (scrollToTarget()) return;
+
+    api
+      .get("/posts/feed", { params: { mode: "latest", page: 1, limit: 100 } })
+      .then((res) => {
+        const list = res.data?.posts || [];
+        const mapped = list.map(mapPostToJob);
+        setJobs((prev) => {
+          const seen = new Set(prev.map((j) => j.id));
+          const missing = mapped.filter((j) => !seen.has(j.id));
+          return missing.length > 0 ? [...prev, ...missing] : prev;
+        });
+        setTimeout(scrollToTarget, 150);
+      })
+      .catch(() => {});
+  }, [loading, setJobs]);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingMore) {
+          loadMore();
+        }
+      },
+      { rootMargin: "250px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadMore]);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("relevant");
 
@@ -2630,8 +2895,11 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     });
 
     if (sort === "relevant")
-      list = [...list].sort(
-        (a, b) => relevanceScore(b, q) - relevanceScore(a, q),
+      list = [...list].sort((a, b) =>
+        q
+          ? relevanceScore(b, q) - relevanceScore(a, q)
+          : (b.recommendationScore || 0) - (a.recommendationScore || 0) ||
+            relevanceScore(b, q) - relevanceScore(a, q),
       );
     if (sort === "recent")
       list = [...list].sort((a, b) => b.createdTs - a.createdTs);
@@ -2858,11 +3126,25 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                     <JobCard
                       key={job.id}
                       job={job}
-                      conversations={conversations}
+                      conversations={effectiveConversations}
                       onReport={onReport}
                       showToast={showToast}
                     />
                   ))}
+                  {hasMore && (
+                    <div
+                      ref={loadMoreRef}
+                      style={{
+                        display: "flex",
+                        justifyContent: "center",
+                        padding: "16px 0",
+                        color: "#6b7280",
+                        fontSize: "14px",
+                      }}
+                    >
+                      {loadingMore ? "Loading more posts..." : ""}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

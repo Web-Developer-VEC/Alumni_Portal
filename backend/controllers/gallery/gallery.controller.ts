@@ -291,3 +291,85 @@ export const deleteGalleryImages = async (
     });
   }
 };
+
+// ======================================================
+// ADD IMAGES TO AN EXISTING GALLERY
+// POST /gallery/:galleryId/images
+// multipart/form-data -> photos
+// ======================================================
+
+export const addGalleryImages = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const uploadedUrls: string[] = [];
+
+  try {
+    const { galleryId } = req.params;
+    const files = req.files as Express.Multer.File[] | undefined;
+
+    if (!mongoose.isValidObjectId(galleryId)) {
+      res.status(400).json({ message: "Invalid gallery id" });
+      return;
+    }
+
+    if (!files || files.length === 0) {
+      res.status(400).json({ message: "At least one photo is required" });
+      return;
+    }
+
+    const gallery = await Gallery.findById(galleryId);
+    if (!gallery) {
+      res.status(404).json({ message: "Gallery not found" });
+      return;
+    }
+
+    const invalid = files.find((file) => {
+      const extension = path.extname(file.originalname).toLowerCase();
+      const validMime = ALLOWED_TYPES.has(file.mimetype);
+      const validExtension = ALLOWED_EXTENSIONS.has(extension);
+      return !validMime && !validExtension;
+    });
+
+    if (invalid) {
+      res.status(400).json({
+        message: `Unsupported file type: ${invalid.mimetype}`,
+        file: invalid.originalname,
+      });
+      return;
+    }
+
+    const newImages = await Promise.all(
+      files.map(async (file) => {
+        const extension = path.extname(file.originalname).toLowerCase();
+        let contentType = file.mimetype;
+        if (file.mimetype === "application/octet-stream") {
+          contentType = MIME_BY_EXTENSION[extension] || file.mimetype;
+        }
+        const randomString = Math.random().toString(36).substring(2, 8);
+        const fileName = `gallery/${Date.now()}-${randomString}${extension}`;
+        const imageUrl = await uploadFileToS3(
+          file.buffer,
+          fileName,
+          contentType
+        );
+        uploadedUrls.push(imageUrl);
+        return { imageUrl };
+      })
+    );
+
+    gallery.images.push(...newImages);
+    await gallery.save();
+
+    res.status(200).json({
+      message: "Images added successfully",
+      gallery,
+    });
+  } catch (error) {
+    console.error("Add gallery images error:", error);
+    await Promise.allSettled(uploadedUrls.map((url) => deleteFileFromS3(url)));
+    res.status(500).json({
+      message: "Internal server error while adding photos",
+    });
+  }
+};

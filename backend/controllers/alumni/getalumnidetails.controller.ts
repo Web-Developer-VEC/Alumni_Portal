@@ -2,6 +2,12 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import alumniprofile from "../../models/alumniprofile.js";
 import User from "../../models/User.js";
+import Post from "../../models/post.js";
+import {
+  extractOptionalUserId,
+  buildUserRecommendationContext,
+  scoreAlumniForUser,
+} from "../../service/recommendation.service.js";
 
 /**
  * Controller to fetch all alumni records from the database with optional filtering
@@ -55,13 +61,24 @@ export const getAllAlumniDetails = async (req: Request, res: Response): Promise<
       ];
     }
 
-    const alumniList = await alumniprofile.find(filterQuery).sort({ createdAt: -1 }).lean();
-
-    // Correlate with User collection for verification status
-    const users = await User.find({ role: "ALUMNI" }).select("email status profilePic").lean();
+    // Fetch only ALUMNI users from User collection so ADMIN/STUDENT profiles are excluded
+    const users = await User.find({
+      role: "ALUMNI",
+      status: "APPROVED",
+      isActive: { $ne: false },
+    })
+      .select("email status profilePic")
+      .lean();
     const userMap = new Map(
       users.map((u) => [u.email ? u.email.toLowerCase().trim() : "", u])
     );
+
+    const alumniList = (
+      await alumniprofile.find(filterQuery).sort({ createdAt: -1 }).lean()
+    ).filter((al: any) => {
+      const emailKey = (al.email || "").toLowerCase().trim();
+      return emailKey && userMap.has(emailKey);
+    });
 
     const enrichedAlumni = alumniList.map((al: any) => {
       const emailKey = (al.email || "").toLowerCase().trim();
@@ -113,11 +130,42 @@ export const getAllAlumniDetails = async (req: Request, res: Response): Promise<
       };
     });
 
+    const userId = extractOptionalUserId(req.headers.authorization);
+    const ctx = await buildUserRecommendationContext(userId);
+    const posterIds = await Post.distinct("author");
+    const posterUsers = await User.find({ _id: { $in: posterIds } })
+      .select("email")
+      .lean();
+    const activePosterEmails = new Set(
+      posterUsers.map((u) => (u.email || "").toLowerCase().trim()).filter(Boolean)
+    );
+
+    const rankedAlumni = enrichedAlumni
+      .map((al: any) => {
+        const { score, reason } = scoreAlumniForUser(al, ctx, activePosterEmails);
+        return {
+          ...al,
+          recommendationScore: score,
+          recommendationReason: reason,
+        };
+      })
+      .sort((a: any, b: any) => b.recommendationScore - a.recommendationScore);
+
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 12));
+    const skip = (page - 1) * limit;
+    const pagedData = rankedAlumni.slice(skip, skip + limit);
+
     res.status(200).json({
       success: true,
       message: "Alumni details fetched successfully",
-      count: enrichedAlumni.length,
-      data: enrichedAlumni,
+      count: pagedData.length,
+      total: rankedAlumni.length,
+      page,
+      limit,
+      hasMore: skip + pagedData.length < rankedAlumni.length,
+      recommended: rankedAlumni.slice(0, 4),
+      data: pagedData,
     });
   } catch (error) {
     console.error("getAllAlumniDetails Error:", error);

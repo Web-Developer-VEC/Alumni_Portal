@@ -417,7 +417,7 @@
 
   padding-top: 25px;
 
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .sectionContent {
