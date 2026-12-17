@@ -1,4 +1,4 @@
-import mongoose, { type Document } from "mongoose";
+import mongoose, { type Document, type Types } from "mongoose";
 
 export interface IUser {
   name?: string;
@@ -11,6 +11,7 @@ export interface IUser {
   rejectReason?: string;
   username?: string;
   profilePic?: string;
+  savedPosts?: Types.ObjectId[];
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -27,6 +28,7 @@ const userSchema = new mongoose.Schema<IUser>(
     rejectReason: { type: String },
     username: { type: String },
     profilePic: { type: String },
+    savedPosts: { type: [mongoose.Schema.Types.ObjectId], ref: "Post", default: [] },
   },
   { timestamps: true }
 );

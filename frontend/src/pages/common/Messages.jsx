@@ -20,20 +20,51 @@ import {
     Copy,
     Pencil,
     Trash2,
-    Forward,
     Archive,
     Download,
     ExternalLink,
     MessageSquare,
 } from "lucide-react";
 import { toast } from "react-toastify";
-import { getUser, getRole } from "../../api/session";
+import { io } from "socket.io-client";
+import { getUser, getRole, getToken } from "../../api/session";
+import {
+    fetchConversations,
+    fetchMessages,
+    fetchEligibleUsers,
+    sendMessageApi,
+    acceptMessageRequestApi,
+    rejectMessageRequestApi,
+    blockConversationApi,
+    unblockConversationApi,
+    toggleReactionApi,
+    editMessageApi,
+    deleteMessageApi,
+} from "../../api/messages";
 import styles from "./Messages.module.css";
 
 const QUICK_EMOJIS = [
     "👍", "❤️", "😂", "🎉", "👏", "🔥",
     "🙏", "😊", "💯", "✨", "🤝", "🚀",
 ];
+
+const DoubleForwardIcon = ({ size = 14 }) => (
+    <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <polyline points="11 17 16 12 11 7" />
+        <polyline points="16 17 21 12 16 7" />
+        <path d="M3 18v-2a4 4 0 0 1 4-4h9" />
+    </svg>
+);
 
 const ME_ID = "me";
 const INITIAL_LIMIT = 3;
@@ -484,9 +515,126 @@ const renderTextWithLinks = (text) => {
     });
 };
 
+const mapApiMessage = (msg, myId) => {
+    const attachments = (msg.attachments || []).map((a) => ({
+        url: a.url,
+        fileName: a.fileName,
+        fileType: a.mimeType || a.fileType,
+        fileSize: a.size || a.fileSize,
+        kind: a.fileType === "image" || String(a.mimeType || "").startsWith("image/") ? "image" : "file",
+    }));
+    const senderId =
+        typeof msg.sender === "object" && msg.sender !== null
+            ? msg.sender._id || msg.sender.id
+            : msg.sender;
+    const messageType =
+        msg.messageType && msg.messageType !== "text"
+            ? msg.messageType
+            : msg.sharedProfile
+              ? "sharedProfile"
+              : msg.sharedPost
+                ? "sharedPost"
+                : attachments.length > 0
+                  ? attachments.every((a) => a.kind === "image")
+                      ? "image"
+                      : "file"
+                  : extractUrl(msg.text || "")
+                    ? "link"
+                    : "text";
+
+    return {
+        id: msg._id || msg.id,
+        conversationId:
+            typeof msg.conversationId === "object"
+                ? msg.conversationId?._id
+                : msg.conversationId,
+        senderId,
+        messageType,
+        content: msg.text || "",
+        attachments,
+        sharedProfile: msg.sharedProfile || null,
+        sharedPost: msg.sharedPost || null,
+        replyTo: msg.replyTo || null,
+        reactions: (msg.reactions || []).map((r) => ({
+            emoji: r.emoji,
+            userId:
+                typeof r.userId === "object" && r.userId !== null
+                    ? r.userId._id || r.userId.id
+                    : r.userId,
+        })),
+        readBy: msg.readBy || [],
+        deliveredTo: [senderId, myId].filter(Boolean),
+        editedAt: msg.editedAt || null,
+        deletedAt: msg.deletedAt || null,
+        createdAt: msg.createdAt || new Date().toISOString(),
+    };
+};
+
+const mapApiConversation = (conv, myId) => {
+    const participants = conv.participants || [];
+    const other =
+        participants.find((p) => (p._id || p.id) !== myId) ||
+        participants[0] ||
+        {};
+    const initiatorId =
+        typeof conv.initiator === "object" && conv.initiator !== null
+            ? conv.initiator._id || conv.initiator.id
+            : conv.initiator;
+    const recipientId =
+        typeof conv.recipient === "object" && conv.recipient !== null
+            ? conv.recipient._id || conv.recipient.id
+            : conv.recipient;
+    const otherId = other._id || other.id;
+
+    return {
+        id: conv._id || conv.id,
+        participant: {
+            id: otherId,
+            name: other.displayName || other.name || other.email || "User",
+            email: other.email || "",
+            role: other.role || "ALUMNI",
+            profilePic: other.profilePic || "",
+            department: other.department || "",
+            batch: other.batch || "",
+            programme: other.programme || "",
+            company: other.company || "",
+            designation: other.designation || "",
+            industry: other.industry || "",
+            workLocation: other.workLocation || "",
+            online: false,
+        },
+        initiatorId,
+        recipientId,
+        status: conv.status || "PENDING",
+        blockedBy:
+            typeof conv.blockedBy === "object" && conv.blockedBy !== null
+                ? conv.blockedBy._id || conv.blockedBy.id
+                : conv.blockedBy || null,
+        requestMessageCount: conv.requestMessageCount || 0,
+        lastMessageText: conv.lastMessageText || "",
+        lastMessageType: "text",
+        lastMessageAt:
+            conv.lastMessageAt || conv.updatedAt || new Date().toISOString(),
+        unreadCount: conv.unreadCount || 0,
+        isArchived: false,
+        messagingStatus:
+            conv.status === "ACCEPTED"
+                ? "unrestricted"
+                : conv.status === "REJECTED"
+                  ? "rejected"
+                  : "initial",
+        initialLimit: INITIAL_LIMIT,
+        participantMessageCounts: {
+            [initiatorId]: conv.requestMessageCount || 0,
+            [recipientId]: conv.status === "ACCEPTED" ? INITIAL_LIMIT : 0,
+        },
+    };
+};
+
 const Messages = () => {
     const navigate = useNavigate();
     const currentUser = getUser();
+    const myId = currentUser?.id || currentUser?._id || ME_ID;
     const currentRole = String(
         getRole() || currentUser?.role || "STUDENT"
     ).toUpperCase();
@@ -497,12 +645,13 @@ const Messages = () => {
               ? "/alumni"
               : "/student";
 
-    const [conversations, setConversations] = useState(INITIAL_CONVERSATIONS);
-    const [messagesByConv, setMessagesByConv] = useState(INITIAL_MESSAGES);
+    const [conversations, setConversations] = useState([]);
+    const [messagesByConv, setMessagesByConv] = useState({});
+    const [eligibleUsers, setEligibleUsers] = useState([]);
     const [convFilter, setConvFilter] = useState("all");
     const [convSearch, setConvSearch] = useState("");
 
-    const [activeConvId, setActiveConvId] = useState("c1");
+    const [activeConvId, setActiveConvId] = useState(null);
     const [showInfo, setShowInfo] = useState(true);
     const [infoTab, setInfoTab] = useState("media");
     const [showChatSearch, setShowChatSearch] = useState(false);
@@ -523,6 +672,23 @@ const Messages = () => {
     const [pickerQuery, setPickerQuery] = useState("");
     const [forwardMsg, setForwardMsg] = useState(null);
     const [lightboxUrl, setLightboxUrl] = useState(null);
+    const [msgContextMenu, setMsgContextMenu] = useState(null);
+
+    useEffect(() => {
+        if (!msgContextMenu) return;
+        const close = () => setMsgContextMenu(null);
+        const onKey = (e) => {
+            if (e.key === "Escape") close();
+        };
+        window.addEventListener("click", close);
+        window.addEventListener("scroll", close, true);
+        window.addEventListener("keydown", onKey);
+        return () => {
+            window.removeEventListener("click", close);
+            window.removeEventListener("scroll", close, true);
+            window.removeEventListener("keydown", onKey);
+        };
+    }, [msgContextMenu]);
 
     const endRef = useRef(null);
     const imgInputRef = useRef(null);
@@ -577,6 +743,227 @@ const Messages = () => {
         endRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [activeMessages.length, activeConvId]);
 
+    useEffect(() => {
+        let mounted = true;
+        const loadInitial = async () => {
+            try {
+                const [convRes, usersRes] = await Promise.all([
+                    fetchConversations("all"),
+                    fetchEligibleUsers(),
+                ]);
+                if (!mounted) return;
+                const mappedConvs = (convRes.conversations || []).map((c) =>
+                    mapApiConversation(c, myId)
+                );
+                setConversations(mappedConvs);
+                const requestedConvId = new URLSearchParams(
+                    window.location.search
+                ).get("conversationId");
+                if (
+                    requestedConvId &&
+                    mappedConvs.some((c) => c.id === requestedConvId)
+                ) {
+                    setActiveConvId(requestedConvId);
+                } else if (mappedConvs.length > 0) {
+                    setActiveConvId((prev) => prev || mappedConvs[0].id);
+                }
+                const mappedUsers = (usersRes.users || []).map((u) => ({
+                    id: u._id || u.id,
+                    name: u.displayName || u.name || u.email,
+                    email: u.email,
+                    role: u.role,
+                    profilePic: u.profilePic || "",
+                    department: u.department || "",
+                    batch: u.batch || "",
+                    programme: u.programme || "",
+                    company: u.company || "",
+                    designation: u.designation || "",
+                    industry: u.industry || "",
+                    workLocation: u.workLocation || "",
+                }));
+                setEligibleUsers(mappedUsers);
+            } catch (err) {
+                console.error("Failed to load messaging data:", err);
+            }
+        };
+        loadInitial();
+        return () => {
+            mounted = false;
+        };
+    }, [myId]);
+
+    useEffect(() => {
+        if (!activeConvId || String(activeConvId).startsWith("draft_")) return;
+        let mounted = true;
+        fetchMessages(activeConvId)
+            .then((res) => {
+                if (!mounted) return;
+                const mapped = (res.messages || []).map((m) =>
+                    mapApiMessage(m, myId)
+                );
+                setMessagesByConv((prev) => ({
+                    ...prev,
+                    [activeConvId]: mapped,
+                }));
+            })
+            .catch((err) => {
+                console.error("Failed to load messages:", err);
+            });
+        return () => {
+            mounted = false;
+        };
+    }, [activeConvId, myId]);
+
+    useEffect(() => {
+        const token = getToken();
+        if (!token) return;
+        const socket = io("http://localhost:5000", {
+            auth: { token },
+        });
+
+        socket.on("message:new", ({ conversationId, conversationStatus, message }) => {
+            if (!conversationId || !message) return;
+            const mapped = mapApiMessage(message, myId);
+            setMessagesByConv((prev) => {
+                const existing = prev[conversationId] || [];
+                if (existing.some((m) => m.id === mapped.id)) return prev;
+                return { ...prev, [conversationId]: [...existing, mapped] };
+            });
+            setConversations((prev) => {
+                const exists = prev.some((c) => c.id === conversationId);
+                if (!exists) {
+                    fetchConversations("all")
+                        .then((res) => {
+                            setConversations(
+                                (res.conversations || []).map((c) =>
+                                    mapApiConversation(c, myId)
+                                )
+                            );
+                        })
+                        .catch(() => {});
+                    return prev;
+                }
+                return prev.map((c) =>
+                    c.id === conversationId
+                        ? {
+                              ...c,
+                              lastMessageText: mapped.content || "Attachment",
+                              lastMessageAt: mapped.createdAt,
+                              status: conversationStatus || c.status,
+                              messagingStatus:
+                                  conversationStatus === "ACCEPTED"
+                                      ? "unrestricted"
+                                      : c.messagingStatus,
+                          }
+                        : c
+                );
+            });
+        });
+
+        socket.on("message:accepted", ({ conversationId }) => {
+            if (!conversationId) return;
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === conversationId
+                        ? {
+                              ...c,
+                              status: "ACCEPTED",
+                              messagingStatus: "unrestricted",
+                              justUnlocked: true,
+                          }
+                        : c
+                )
+            );
+        });
+
+        socket.on("message:rejected", ({ conversationId }) => {
+            if (!conversationId) return;
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === conversationId
+                        ? { ...c, status: "REJECTED", messagingStatus: "rejected" }
+                        : c
+                )
+            );
+        });
+
+        socket.on("message:blocked", ({ conversationId, blockedBy }) => {
+            if (!conversationId) return;
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === conversationId
+                        ? { ...c, status: "BLOCKED", blockedBy }
+                        : c
+                )
+            );
+        });
+
+        socket.on("message:unblocked", ({ conversationId }) => {
+            if (!conversationId) return;
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === conversationId
+                        ? { ...c, status: "ACCEPTED", blockedBy: null, messagingStatus: "unrestricted" }
+                        : c
+                )
+            );
+        });
+
+        socket.on("message:read", ({ conversationId, readBy }) => {
+            if (!conversationId || !readBy) return;
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [conversationId]: (prev[conversationId] || []).map((m) =>
+                    m.readBy?.includes(readBy)
+                        ? m
+                        : { ...m, readBy: [...(m.readBy || []), readBy] }
+                ),
+            }));
+        });
+
+        socket.on("message:reaction", ({ conversationId, messageId, reactions }) => {
+            if (!conversationId || !messageId) return;
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [conversationId]: (prev[conversationId] || []).map((m) =>
+                    m.id === messageId ? { ...m, reactions: reactions || [] } : m
+                ),
+            }));
+        });
+
+        socket.on("message:edited", ({ conversationId, messageId, text, editedAt }) => {
+            if (!conversationId || !messageId) return;
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [conversationId]: (prev[conversationId] || []).map((m) =>
+                    m.id === messageId ? { ...m, content: text, editedAt } : m
+                ),
+            }));
+        });
+
+        socket.on("message:deleted", ({ conversationId, messageId, deletedAt }) => {
+            if (!conversationId || !messageId) return;
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [conversationId]: (prev[conversationId] || []).map((m) =>
+                    m.id === messageId
+                        ? {
+                              ...m,
+                              deletedAt,
+                              content: "",
+                              attachments: [],
+                              linkPreview: null,
+                          }
+                        : m
+                ),
+            }));
+        });
+
+        return () => {
+            socket.disconnect();
+        };
+    }, [myId]);
+
     const openConversation = (conv) => {
         setActiveConvId(conv.id);
         setShowChatSearch(false);
@@ -590,6 +977,79 @@ const Messages = () => {
                 prev.map((c) =>
                     c.id === conv.id ? { ...c, unreadCount: 0 } : c
                 )
+            );
+        }
+    };
+
+    const handleAcceptRequest = async (convId) => {
+        try {
+            await acceptMessageRequestApi(convId);
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === convId
+                        ? {
+                              ...c,
+                              status: "ACCEPTED",
+                              messagingStatus: "unrestricted",
+                              justUnlocked: true,
+                          }
+                        : c
+                )
+            );
+            toast.success("Message request accepted!");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to accept message request."
+            );
+        }
+    };
+
+    const handleRejectRequest = async (convId) => {
+        try {
+            await rejectMessageRequestApi(convId);
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === convId
+                        ? { ...c, status: "REJECTED", messagingStatus: "rejected", unreadCount: 0 }
+                        : c
+                )
+            );
+            toast.info("Message request declined.");
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to decline message request."
+            );
+        }
+    };
+
+    const handleBlockToggle = async (conv) => {
+        if (!conv || String(conv.id).startsWith("draft_")) return;
+        setShowMoreMenu(false);
+        try {
+            if (conv.status === "BLOCKED") {
+                await unblockConversationApi(conv.id);
+                setConversations((prev) =>
+                    prev.map((c) =>
+                        c.id === conv.id
+                            ? { ...c, status: "ACCEPTED", blockedBy: null, messagingStatus: "unrestricted" }
+                            : c
+                    )
+                );
+                toast.success("User unblocked.");
+            } else {
+                await blockConversationApi(conv.id);
+                setConversations((prev) =>
+                    prev.map((c) =>
+                        c.id === conv.id
+                            ? { ...c, status: "BLOCKED", blockedBy: myId }
+                            : c
+                    )
+                );
+                toast.info("User blocked.");
+            }
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to update block status."
             );
         }
     };
@@ -657,7 +1117,7 @@ const Messages = () => {
         );
     };
 
-    const handleSend = (extraPayload = null) => {
+    const handleSend = async (extraPayload = null) => {
         if (!activeConvId || !activeConv) return;
 
         if (!canMessageRole(currentRole, activeConv.participant?.role)) {
@@ -667,118 +1127,106 @@ const Messages = () => {
 
         if (editingMsg && !extraPayload) {
             if (!draft.trim()) return;
-            setMessagesByConv((prev) => ({
-                ...prev,
-                [activeConvId]: (prev[activeConvId] || []).map((m) =>
-                    m.id === editingMsg.id
-                        ? {
-                              ...m,
-                              content: draft.trim(),
-                              editedAt: new Date().toISOString(),
-                          }
-                        : m
-                ),
-            }));
-            setEditingMsg(null);
-            setDraft("");
-            return;
-        }
-
-        // Enforce strict 3-message initial limit
-        const limit = activeConv.initialLimit || INITIAL_LIMIT;
-        const mySentCount = Number(
-            activeConv.participantMessageCounts?.[ME_ID] || 0
-        );
-        if (
-            activeConv.messagingStatus === "initial" &&
-            mySentCount >= limit
-        ) {
-            toast.warn(
-                "You have reached your initial 3-message limit. You can continue messaging once the other member completes their initial replies."
-            );
+            try {
+                const res = await editMessageApi(editingMsg.id, draft.trim());
+                setMessagesByConv((prev) => ({
+                    ...prev,
+                    [activeConvId]: (prev[activeConvId] || []).map((m) =>
+                        m.id === editingMsg.id
+                            ? {
+                                  ...m,
+                                  content: res.text,
+                                  editedAt: res.editedAt,
+                              }
+                            : m
+                    ),
+                }));
+                setEditingMsg(null);
+                setDraft("");
+            } catch (err) {
+                toast.error(err.response?.data?.message || "Failed to edit message.");
+            }
             return;
         }
 
         const text = draft.trim();
         if (!extraPayload && !text && pendingFiles.length === 0) return;
 
-        const nowIso = new Date().toISOString();
-        let newMsg;
+        try {
+            const replyPayload = replyingTo
+                ? {
+                      id: replyingTo.id,
+                      senderName:
+                          replyingTo.senderId === myId
+                              ? "You"
+                              : activeConv?.participant?.name || "User",
+                      content: replyingTo.content || replyingTo.messageType,
+                      messageType: replyingTo.messageType,
+                  }
+                : null;
+            const res = await sendMessageApi({
+                receiverId: activeConv.participant.id,
+                text: extraPayload ? extraPayload.content || "" : text,
+                files: extraPayload ? [] : pendingFiles,
+                replyTo: replyPayload,
+                messageType: extraPayload?.messageType,
+                sharedProfile: extraPayload?.sharedProfile || null,
+                sharedPost: extraPayload?.sharedPost || null,
+            });
+            const realConvId = res.conversation?.id || activeConvId;
+            const mappedMsg = mapApiMessage(res.message, myId);
 
-        if (extraPayload) {
-            newMsg = {
-                id: `m_${Date.now()}`,
-                conversationId: activeConvId,
-                senderId: ME_ID,
-                content: "",
-                attachments: [],
-                reactions: [],
-                readBy: [ME_ID],
-                deliveredTo: [ME_ID],
-                createdAt: nowIso,
-                ...extraPayload,
-            };
-        } else {
-            const atts = pendingFiles.map((file) => ({
-                url: URL.createObjectURL(file),
-                fileName: file.name,
-                fileType: file.type,
-                fileSize: file.size,
-                kind: file.type.startsWith("image/") ? "image" : "file",
-            }));
-            const detectedUrl = extractUrl(text);
-            let linkPreview = null;
-            if (detectedUrl) {
-                try {
-                    const domain = new URL(detectedUrl).hostname.replace(
-                        /^www\./,
-                        ""
-                    );
-                    linkPreview = { url: detectedUrl, title: domain, domain };
-                } catch {
-                    linkPreview = null;
+            setConversations((prev) =>
+                prev.map((c) => {
+                    if (c.id !== activeConvId && c.id !== realConvId) return c;
+                    return {
+                        ...c,
+                        id: realConvId,
+                        status: res.conversation?.status || c.status,
+                        requestMessageCount:
+                            res.conversation?.requestMessageCount ??
+                            c.requestMessageCount,
+                        messagingStatus:
+                            res.conversation?.status === "ACCEPTED"
+                                ? "unrestricted"
+                                : "initial",
+                        lastMessageText: mappedMsg.content || "Attachment",
+                        lastMessageAt: mappedMsg.createdAt,
+                        participantMessageCounts: {
+                            ...c.participantMessageCounts,
+                            [myId]:
+                                res.conversation?.requestMessageCount ??
+                                (c.participantMessageCounts?.[myId] || 0) + 1,
+                        },
+                    };
+                })
+            );
+
+            setMessagesByConv((prev) => {
+                const currentList = prev[realConvId] || prev[activeConvId] || [];
+                const alreadyExists = currentList.some((m) => m.id === mappedMsg.id);
+                const updated = alreadyExists
+                    ? currentList
+                    : [...currentList, mappedMsg];
+                const next = { ...prev, [realConvId]: updated };
+                if (activeConvId !== realConvId) {
+                    delete next[activeConvId];
                 }
+                return next;
+            });
+
+            if (activeConvId !== realConvId) {
+                setActiveConvId(realConvId);
             }
 
-            const messageType =
-                atts.length > 0
-                    ? atts.every((a) => a.kind === "image")
-                        ? "image"
-                        : "file"
-                    : linkPreview
-                      ? "link"
-                      : "text";
-
-            newMsg = {
-                id: `m_${Date.now()}`,
-                conversationId: activeConvId,
-                senderId: ME_ID,
-                messageType,
-                content: text,
-                attachments: atts,
-                linkPreview,
-                replyTo: replyingTo
-                    ? {
-                          id: replyingTo.id,
-                          senderName:
-                              replyingTo.senderId === ME_ID
-                                  ? "You"
-                                  : activeConv?.participant?.name || "User",
-                          content: replyingTo.content || replyingTo.messageType,
-                          messageType: replyingTo.messageType,
-                      }
-                    : null,
-                reactions: [],
-                readBy: [ME_ID],
-                deliveredTo: [ME_ID],
-                createdAt: nowIso,
-            };
+            setDraft("");
+            setPendingFiles([]);
+            setReplyingTo(null);
+        } catch (err) {
+            toast.warn(
+                err.response?.data?.message || "Failed to send message."
+            );
         }
-
-        appendMessage(activeConvId, newMsg);
-        setDraft("");
-        setPendingFiles([]);
-        setReplyingTo(null);
     };
 
     const handleStartNewChat = (user) => {
@@ -796,8 +1244,11 @@ const Messages = () => {
             return;
         }
         const newConv = {
-            id: `c_${Date.now()}`,
+            id: `draft_${user.id}`,
             participant: user,
+            initiatorId: myId,
+            recipientId: user.id,
+            status: "PENDING",
             lastMessageText: "",
             lastMessageType: "text",
             lastMessageAt: new Date().toISOString(),
@@ -805,7 +1256,7 @@ const Messages = () => {
             isArchived: false,
             messagingStatus: "initial",
             initialLimit: INITIAL_LIMIT,
-            participantMessageCounts: { [ME_ID]: 0, [user.id]: 0 },
+            participantMessageCounts: { [myId]: 0, [user.id]: 0 },
         };
         setConversations((prev) => [newConv, ...prev]);
         setMessagesByConv((prev) => ({ ...prev, [newConv.id]: [] }));
@@ -814,53 +1265,109 @@ const Messages = () => {
         setActiveConvId(newConv.id);
     };
 
-    const handleForwardToUser = (user) => {
+    const handleForwardToUser = async (user) => {
         if (!forwardMsg) return;
+        if (user?.id === myId) {
+            toast.error("You cannot forward a message to yourself.");
+            return;
+        }
         if (!canMessageRole(currentRole, user?.role)) {
             toast.error("You are not allowed to message this user.");
             return;
         }
-        let targetConv = conversations.find(
-            (c) => c.participant?.id === user.id
-        );
-        if (!targetConv) {
-            targetConv = {
-                id: `c_${Date.now()}`,
-                participant: user,
-                lastMessageText: "",
-                lastMessageType: "text",
-                lastMessageAt: new Date().toISOString(),
-                unreadCount: 0,
-                isArchived: false,
-                messagingStatus: "initial",
-                initialLimit: INITIAL_LIMIT,
-                participantMessageCounts: { [ME_ID]: 0, [user.id]: 0 },
-            };
-            setConversations((prev) => [targetConv, ...prev]);
-        }
-        const limit = targetConv.initialLimit || INITIAL_LIMIT;
-        const myCount = Number(
-            targetConv.participantMessageCounts?.[ME_ID] || 0
-        );
-        if (targetConv.messagingStatus === "initial" && myCount >= limit) {
+
+        const forwardedAttachments = Array.isArray(forwardMsg.attachments)
+            ? forwardMsg.attachments
+            : [];
+        const forwardedText =
+            forwardMsg.content ||
+            (!forwardedAttachments.length &&
+            !forwardMsg.sharedProfile &&
+            !forwardMsg.sharedPost
+                ? "Forwarded message"
+                : "");
+
+        try {
+            const res = await sendMessageApi({
+                receiverId: user.id,
+                text: forwardedText,
+                messageType: forwardMsg.messageType,
+                attachments: forwardedAttachments,
+                sharedProfile: forwardMsg.sharedProfile || null,
+                sharedPost: forwardMsg.sharedPost || null,
+            });
+            const realConvId = res.conversation?.id;
+            const mappedMsg = mapApiMessage(res.message, myId);
+
+            if (realConvId) {
+                setConversations((prev) => {
+                    const existing = prev.find(
+                        (c) => c.id === realConvId || c.participant?.id === user.id
+                    );
+                    if (existing) {
+                        return prev.map((c) =>
+                            c.id === existing.id
+                                ? {
+                                      ...c,
+                                      id: realConvId,
+                                      status: res.conversation?.status || c.status,
+                                      requestMessageCount:
+                                          res.conversation?.requestMessageCount ??
+                                          c.requestMessageCount,
+                                      messagingStatus:
+                                          res.conversation?.status === "ACCEPTED"
+                                              ? "unrestricted"
+                                              : "initial",
+                                      lastMessageText: mappedMsg.content || "Attachment",
+                                      lastMessageAt: mappedMsg.createdAt,
+                                  }
+                                : c
+                        );
+                    }
+                    return [
+                        {
+                            id: realConvId,
+                            participant: user,
+                            initiatorId: myId,
+                            recipientId: user.id,
+                            status: res.conversation?.status || "PENDING",
+                            requestMessageCount:
+                                res.conversation?.requestMessageCount || 1,
+                            lastMessageText: mappedMsg.content || "Attachment",
+                            lastMessageType: "text",
+                            lastMessageAt: mappedMsg.createdAt,
+                            unreadCount: 0,
+                            isArchived: false,
+                            messagingStatus:
+                                res.conversation?.status === "ACCEPTED"
+                                    ? "unrestricted"
+                                    : "initial",
+                            initialLimit: INITIAL_LIMIT,
+                            participantMessageCounts: {
+                                [myId]:
+                                    res.conversation?.requestMessageCount || 1,
+                                [user.id]: 0,
+                            },
+                        },
+                        ...prev,
+                    ];
+                });
+
+                setMessagesByConv((prev) => {
+                    const existing = prev[realConvId] || [];
+                    if (existing.some((m) => m.id === mappedMsg.id)) return prev;
+                    return { ...prev, [realConvId]: [...existing, mappedMsg] };
+                });
+            }
+
+            toast.success(`Forwarded to ${user.name}`);
+            setModalType(null);
+            setForwardMsg(null);
+        } catch (err) {
             toast.warn(
-                "You have reached your initial 3-message limit for this conversation."
+                err.response?.data?.message || "Failed to forward message."
             );
-            return;
         }
-        appendMessage(targetConv.id, {
-            ...forwardMsg,
-            id: `m_${Date.now()}`,
-            conversationId: targetConv.id,
-            senderId: ME_ID,
-            reactions: [],
-            readBy: [ME_ID],
-            deliveredTo: [ME_ID],
-            createdAt: new Date().toISOString(),
-        });
-        toast.success(`Forwarded to ${user.name}`);
-        setModalType(null);
-        setForwardMsg(null);
     };
 
     const handleToggleArchive = () => {
@@ -878,40 +1385,43 @@ const Messages = () => {
         setActiveConvId(null);
     };
 
-    const handleReact = (messageId, emoji) => {
-        setMessagesByConv((prev) => ({
-            ...prev,
-            [activeConvId]: (prev[activeConvId] || []).map((m) => {
-                if (m.id !== messageId) return m;
-                const exists = (m.reactions || []).some(
-                    (r) => r.userId === ME_ID && r.emoji === emoji
-                );
-                const reactions = exists
-                    ? m.reactions.filter(
-                          (r) => !(r.userId === ME_ID && r.emoji === emoji)
-                      )
-                    : [...(m.reactions || []), { emoji, userId: ME_ID }];
-                return { ...m, reactions };
-            }),
-        }));
+    const handleReact = async (messageId, emoji) => {
         setReactTargetId(null);
+        try {
+            const res = await toggleReactionApi(messageId, emoji);
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [activeConvId]: (prev[activeConvId] || []).map((m) =>
+                    m.id === messageId
+                        ? { ...m, reactions: res.reactions || [] }
+                        : m
+                ),
+            }));
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to update reaction.");
+        }
     };
 
-    const handleDeleteMsg = (msg) => {
-        setMessagesByConv((prev) => ({
-            ...prev,
-            [activeConvId]: (prev[activeConvId] || []).map((m) =>
-                m.id === msg.id
-                    ? {
-                          ...m,
-                          deletedAt: new Date().toISOString(),
-                          content: "",
-                          attachments: [],
-                          linkPreview: null,
-                      }
-                    : m
-            ),
-        }));
+    const handleDeleteMsg = async (msg) => {
+        try {
+            const res = await deleteMessageApi(msg.id);
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [activeConvId]: (prev[activeConvId] || []).map((m) =>
+                    m.id === msg.id
+                        ? {
+                              ...m,
+                              deletedAt: res.deletedAt || new Date().toISOString(),
+                              content: "",
+                              attachments: [],
+                              linkPreview: null,
+                          }
+                        : m
+                ),
+            }));
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Failed to delete message.");
+        }
     };
 
     const pickerItems = useMemo(() => {
@@ -925,21 +1435,24 @@ const Messages = () => {
                     p.content.toLowerCase().includes(q)
             );
         }
-        const eligibleUsers =
+        const sourceUsers = (eligibleUsers.length > 0 ? eligibleUsers : DUMMY_USERS).filter(
+            (u) => u.id !== myId
+        );
+        const eligible =
             modalType === "profile"
-                ? DUMMY_USERS.filter((u) => u.role !== "ADMIN")
-                : DUMMY_USERS.filter((u) =>
+                ? sourceUsers.filter((u) => u.role !== "ADMIN")
+                : sourceUsers.filter((u) =>
                       canMessageRole(currentRole, u.role)
                   );
-        if (!q) return eligibleUsers;
-        return eligibleUsers.filter(
+        if (!q) return eligible;
+        return eligible.filter(
             (u) =>
                 u.name.toLowerCase().includes(q) ||
                 u.role.toLowerCase().includes(q) ||
-                u.department.toLowerCase().includes(q) ||
-                u.batch.toLowerCase().includes(q)
+                (u.department || "").toLowerCase().includes(q) ||
+                (u.batch || "").toLowerCase().includes(q)
         );
-    }, [modalType, pickerQuery, currentRole]);
+    }, [modalType, pickerQuery, currentRole, eligibleUsers]);
 
     const sharedMedia = useMemo(
         () =>
@@ -967,12 +1480,17 @@ const Messages = () => {
     const isInitialMode = activeConv?.messagingStatus === "initial";
     const initialLimit = activeConv?.initialLimit || INITIAL_LIMIT;
     const myInitialCount = Number(
-        activeConv?.participantMessageCounts?.[ME_ID] || 0
+        activeConv?.requestMessageCount ??
+            activeConv?.participantMessageCounts?.[myId] ??
+            0
     );
     const otherInitialCount = Number(
         activeConv?.participantMessageCounts?.[activeRecipient?.id] || 0
     );
-    const isLimitReached = isInitialMode && myInitialCount >= initialLimit;
+    const isLimitReached =
+        isInitialMode &&
+        activeConv?.initiatorId === myId &&
+        myInitialCount >= initialLimit;
 
     // Block Admin access if manually navigated to /messages
     if (currentRole === "ADMIN") {
@@ -1106,7 +1624,14 @@ const Messages = () => {
                                                 <span
                                                     className={styles.roleMini}
                                                 >
-                                                    {p?.role || ""}
+                                                    {[
+                                                        p?.role,
+                                                        p?.department,
+                                                        p?.batch,
+                                                        p?.company,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(" • ")}
                                                 </span>
                                                 <div
                                                     className={
@@ -1249,6 +1774,21 @@ const Messages = () => {
                                                         ? "Unarchive"
                                                         : "Archive chat"}
                                                 </button>
+                                                {!String(activeConv.id).startsWith("draft_") &&
+                                                    (activeConv.status !== "BLOCKED" ||
+                                                        activeConv.blockedBy === myId) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                handleBlockToggle(activeConv)
+                                                            }
+                                                        >
+                                                            <X size={15} />
+                                                            {activeConv.status === "BLOCKED"
+                                                                ? "Unblock user"
+                                                                : "Block user"}
+                                                        </button>
+                                                    )}
                                             </div>
                                         )}
                                     </div>
@@ -1283,11 +1823,80 @@ const Messages = () => {
                             {isInitialMode && (
                                 <div className={styles.limitBanner}>
                                     <span>
-                                        Initial messages: {myInitialCount}/{initialLimit}
+                                        {activeConv?.recipientId === myId
+                                            ? `${activeRecipient?.name || "Member"} sent a message request (${activeConv?.requestMessageCount || 0}/${initialLimit} messages)`
+                                            : `Message request pending: ${activeConv?.requestMessageCount ?? myInitialCount}/${initialLimit} initial messages used`}
                                     </span>
+                                    {activeConv?.recipientId === myId &&
+                                        !String(activeConv.id).startsWith("draft_") && (
+                                            <div style={{ display: "flex", gap: "8px" }}>
+                                                <button
+                                                    type="button"
+                                                    className={styles.newMsgBtn}
+                                                    onClick={() =>
+                                                        handleAcceptRequest(activeConv.id)
+                                                    }
+                                                >
+                                                    Accept Request
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className={styles.newMsgBtn}
+                                                    style={{
+                                                        background: "#ffffff",
+                                                        color: "#374151",
+                                                        border: "1px solid #d1d5db",
+                                                    }}
+                                                    onClick={() =>
+                                                        handleRejectRequest(activeConv.id)
+                                                    }
+                                                >
+                                                    Decline
+                                                </button>
+                                            </div>
+                                        )}
+                                </div>
+                            )}
+
+                            {activeConv?.status === "REJECTED" && (
+                                <div className={styles.limitBanner}>
                                     <span>
-                                        {activeRecipient?.name || "Member"}: {otherInitialCount}/{initialLimit}
+                                        {activeConv.recipientId === myId
+                                            ? "You declined this message request."
+                                            : "Your message request was declined. No further messages can be sent."}
                                     </span>
+                                    {activeConv.recipientId === myId && (
+                                        <button
+                                            type="button"
+                                            className={styles.newMsgBtn}
+                                            onClick={() =>
+                                                handleAcceptRequest(activeConv.id)
+                                            }
+                                        >
+                                            Accept Request
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+
+                            {activeConv?.status === "BLOCKED" && (
+                                <div className={styles.limitBanner}>
+                                    <span>
+                                        {activeConv.blockedBy === myId
+                                            ? "You blocked this user. Unblock to resume messaging."
+                                            : "You cannot reply to this conversation."}
+                                    </span>
+                                    {activeConv.blockedBy === myId && (
+                                        <button
+                                            type="button"
+                                            className={styles.newMsgBtn}
+                                            onClick={() =>
+                                                handleBlockToggle(activeConv)
+                                            }
+                                        >
+                                            Unblock
+                                        </button>
+                                    )}
                                 </div>
                             )}
 
@@ -1296,7 +1905,7 @@ const Messages = () => {
                                     className={`${styles.limitBanner} ${styles.limitBannerUnlocked}`}
                                 >
                                     <span>
-                                        Unlimited messaging unlocked for this conversation!
+                                        Request accepted. Full messaging is now enabled for this conversation.
                                     </span>
                                 </div>
                             )}
@@ -1314,7 +1923,7 @@ const Messages = () => {
                                     </div>
                                 ) : (
                                     activeMessages.map((msg, idx) => {
-                                        const isOwn = msg.senderId === ME_ID;
+                                        const isOwn = msg.senderId === myId;
                                         const prev = activeMessages[idx - 1];
                                         const dateLabel = formatDateLabel(
                                             msg.createdAt
@@ -1357,6 +1966,21 @@ const Messages = () => {
                                                                 ? styles.bubbleDeleted
                                                                 : ""
                                                         }`}
+                                                        onContextMenu={(e) => {
+                                                            if (msg.deletedAt) return;
+                                                            e.preventDefault();
+                                                            const menuW = 200;
+                                                            const menuH = isOwn ? 280 : 200;
+                                                            const x = Math.max(
+                                                                8,
+                                                                Math.min(e.clientX, window.innerWidth - menuW - 12)
+                                                            );
+                                                            const y = Math.max(
+                                                                8,
+                                                                Math.min(e.clientY, window.innerHeight - menuH - 12)
+                                                            );
+                                                            setMsgContextMenu({ msg, isOwn, x, y });
+                                                        }}
                                                     >
                                                         {msg.replyTo && (
                                                             <div
@@ -1711,7 +2335,17 @@ const Messages = () => {
                                                                             }
                                                                             onClick={() =>
                                                                                 navigate(
-                                                                                    `${basePath}/members`
+                                                                                    `${basePath}/members?email=${encodeURIComponent(
+                                                                                        msg.sharedProfile.email || ""
+                                                                                    )}&name=${encodeURIComponent(
+                                                                                        msg.sharedProfile.name || ""
+                                                                                    )}`,
+                                                                                    {
+                                                                                        state: {
+                                                                                            openProfile:
+                                                                                                msg.sharedProfile,
+                                                                                        },
+                                                                                    }
                                                                                 )
                                                                             }
                                                                         >
@@ -1898,8 +2532,8 @@ const Messages = () => {
                                                                     );
                                                                 }}
                                                             >
-                                                                <Forward
-                                                                    size={13}
+                                                                <DoubleForwardIcon
+                                                                    size={14}
                                                                 />
                                                             </button>
                                                             {msg.content && (
@@ -1998,7 +2632,7 @@ const Messages = () => {
                                             <strong>
                                                 {editingMsg
                                                     ? "Editing message: "
-                                                    : `Replying to ${replyingTo?.senderId === ME_ID ? "You" : activeRecipient?.name || "User"}: `}
+                                                    : `Replying to ${replyingTo?.senderId === myId ? "You" : activeRecipient?.name || "User"}: `}
                                             </strong>
                                             {(editingMsg || replyingTo)
                                                 ?.content || "Attachment"}
@@ -2233,11 +2867,59 @@ const Messages = () => {
                             <span className={styles.roleBadge}>
                                 {activeRecipient?.role || "USER"}
                             </span>
+                            {activeRecipient?.email && (
+                                <p>{activeRecipient.email}</p>
+                            )}
                             {activeRecipient?.department && (
-                                <p>{activeRecipient.department}</p>
+                                <p>
+                                    {activeRecipient.programme
+                                        ? `${activeRecipient.programme} • `
+                                        : ""}
+                                    {activeRecipient.department}
+                                </p>
                             )}
                             {activeRecipient?.batch && (
                                 <p>Batch {activeRecipient.batch}</p>
+                            )}
+                            {(activeRecipient?.company ||
+                                activeRecipient?.designation) && (
+                                <p>
+                                    {[
+                                        activeRecipient.designation,
+                                        activeRecipient.company,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(" at ")}
+                                    {activeRecipient.workLocation
+                                        ? ` • ${activeRecipient.workLocation}`
+                                        : ""}
+                                </p>
+                            )}
+                            {activeRecipient?.industry && (
+                                <p>{activeRecipient.industry}</p>
+                            )}
+                            {activeRecipient?.role === "ALUMNI" && (
+                                <button
+                                    type="button"
+                                    className={styles.sharedCardBtn}
+                                    style={{ marginTop: "8px" }}
+                                    onClick={() =>
+                                        navigate(
+                                            `${basePath}/members?email=${encodeURIComponent(
+                                                activeRecipient.email || ""
+                                            )}&name=${encodeURIComponent(
+                                                activeRecipient.name || ""
+                                            )}`,
+                                            {
+                                                state: {
+                                                    openProfile: activeRecipient,
+                                                },
+                                            }
+                                        )
+                                    }
+                                >
+                                    View Profile
+                                </button>
                             )}
                         </div>
 
@@ -2437,13 +3119,16 @@ const Messages = () => {
                                                 >
                                                     <strong>{item.name}</strong>
                                                     <span>
-                                                        {item.role}
-                                                        {item.department
-                                                            ? ` • ${item.department}`
-                                                            : ""}
-                                                        {item.batch
-                                                            ? ` • ${item.batch}`
-                                                            : ""}
+                                                        {[
+                                                            item.role,
+                                                            item.department,
+                                                            item.batch,
+                                                            item.designation && item.company
+                                                                ? `${item.designation} @ ${item.company}`
+                                                                : item.company || item.designation,
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(" • ")}
                                                     </span>
                                                 </div>
                                             </>
@@ -2453,6 +3138,194 @@ const Messages = () => {
                             )}
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* ================= MESSAGE RIGHT-CLICK CONTEXT MENU ================= */}
+            {msgContextMenu && (
+                <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                        position: "fixed",
+                        top: msgContextMenu.y,
+                        left: msgContextMenu.x,
+                        zIndex: 9999,
+                        minWidth: "196px",
+                        background: "#ffffff",
+                        border: "1px solid #e5e7eb",
+                        borderRadius: "12px",
+                        boxShadow: "0 12px 32px rgba(15, 23, 42, 0.16)",
+                        padding: "6px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "2px",
+                    }}
+                >
+                    <div
+                        style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            padding: "4px 6px 6px",
+                            borderBottom: "1px solid #f1f5f9",
+                            marginBottom: "4px",
+                        }}
+                    >
+                        {["👍", "❤️", "😂", "🎉", "👏", "🙏"].map((emoji) => (
+                            <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => {
+                                    handleReact(msgContextMenu.msg.id, emoji);
+                                    setMsgContextMenu(null);
+                                }}
+                                style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    fontSize: "16px",
+                                    cursor: "pointer",
+                                    padding: "2px 4px",
+                                    borderRadius: "6px",
+                                }}
+                            >
+                                {emoji}
+                            </button>
+                        ))}
+                    </div>
+
+                    <button
+                        type="button"
+                        className={styles.dropdownMenuBtn || ""}
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "8px",
+                            padding: "8px 10px",
+                            border: "none",
+                            background: "transparent",
+                            borderRadius: "8px",
+                            cursor: "pointer",
+                            fontSize: "13px",
+                            color: "#1f2937",
+                            textAlign: "left",
+                        }}
+                        onClick={() => {
+                            setReplyingTo(msgContextMenu.msg);
+                            setEditingMsg(null);
+                            setMsgContextMenu(null);
+                        }}
+                    >
+                        <Reply size={14} />
+                        <span>Reply</span>
+                    </button>
+
+                    {msgContextMenu.msg.content && (
+                        <button
+                            type="button"
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                padding: "8px 10px",
+                                border: "none",
+                                background: "transparent",
+                                borderRadius: "8px",
+                                cursor: "pointer",
+                                fontSize: "13px",
+                                color: "#1f2937",
+                                textAlign: "left",
+                            }}
+                            onClick={() => {
+                                navigator.clipboard?.writeText(
+                                    msgContextMenu.msg.content
+                                );
+                                toast.success("Copied to clipboard");
+                                setMsgContextMenu(null);
+                            }}
+                        >
+                            <Copy size={14} />
+                            <span>Copy</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "8px",
+                            padding: "8px 10px",
+                            border: "none",
+                            background: "transparent",
+                            borderRadius: "8px",
+                            cursor: "pointer",
+                            fontSize: "13px",
+                            color: "#1f2937",
+                            textAlign: "left",
+                        }}
+                        onClick={() => {
+                            setForwardMsg(msgContextMenu.msg);
+                            setModalType("forward");
+                            setPickerQuery("");
+                            setMsgContextMenu(null);
+                        }}
+                    >
+                        <DoubleForwardIcon size={14} />
+                        <span>Forward</span>
+                    </button>
+
+                    {msgContextMenu.isOwn && msgContextMenu.msg.content && (
+                        <button
+                            type="button"
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                padding: "8px 10px",
+                                border: "none",
+                                background: "transparent",
+                                borderRadius: "8px",
+                                cursor: "pointer",
+                                fontSize: "13px",
+                                color: "#1f2937",
+                                textAlign: "left",
+                            }}
+                            onClick={() => {
+                                setEditingMsg(msgContextMenu.msg);
+                                setDraft(msgContextMenu.msg.content);
+                                setReplyingTo(null);
+                                setMsgContextMenu(null);
+                            }}
+                        >
+                            <Pencil size={14} />
+                            <span>Edit</span>
+                        </button>
+                    )}
+
+                    {msgContextMenu.isOwn && (
+                        <button
+                            type="button"
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                padding: "8px 10px",
+                                border: "none",
+                                background: "transparent",
+                                borderRadius: "8px",
+                                cursor: "pointer",
+                                fontSize: "13px",
+                                color: "#dc2626",
+                                textAlign: "left",
+                            }}
+                            onClick={() => {
+                                handleDeleteMsg(msgContextMenu.msg);
+                                setMsgContextMenu(null);
+                            }}
+                        >
+                            <Trash2 size={14} />
+                            <span>Delete</span>
+                        </button>
+                    )}
                 </div>
             )}
 

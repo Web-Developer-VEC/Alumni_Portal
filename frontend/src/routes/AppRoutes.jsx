@@ -11,9 +11,9 @@ import Profile from "../pages/common/Profile"
 import AlumniApproval from "../pages/admin/AlumniApproval";
 import PostApproval from "../pages/admin/PostApproval";
 
-import AdminLayout from "../Layouts/AdminLayout";
-import AlumniLayout from "../Layouts/AlumniLayout";
-import StudentLayout from "../Layouts/StudentLayout";
+import AdminLayout from "../layouts/AdminLayout";
+import AlumniLayout from "../layouts/AlumniLayout";
+import StudentLayout from "../layouts/StudentLayout";
 
 import Members from "../pages/common/Members"
 import Gallery from "../pages/common/Gallery"

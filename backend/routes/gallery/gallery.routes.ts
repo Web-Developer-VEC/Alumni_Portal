@@ -7,6 +7,7 @@ import {
   getGalleryById,
   deleteGalleries,
   deleteGalleryImages,
+  addGalleryImages,
 } from "../../controllers/gallery/gallery.controller.js";
 
 const router = express.Router();
@@ -31,6 +32,9 @@ router.post("/delete", deleteGalleries);
 
 // Get one gallery
 router.get("/:galleryId", getGalleryById);
+
+// Add images to an existing gallery
+router.post("/:galleryId/images", upload.array("photos", 20), addGalleryImages);
 
 // Delete specific images in a gallery -> body: { imageIds: [...] }
 router.post("/:galleryId/images/delete", deleteGalleryImages);

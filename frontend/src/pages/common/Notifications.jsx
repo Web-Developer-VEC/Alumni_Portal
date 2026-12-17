@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { io } from "socket.io-client";
 import {
     Bell,
     CheckCheck,
@@ -6,9 +8,17 @@ import {
     MessageSquare,
     MessageCircle,
     UserPlus,
+    Heart,
+    ShieldCheck,
     Calendar,
     Clock,
 } from "lucide-react";
+import { getRole, getToken, getUser } from "../../api/session";
+import {
+    fetchNotifications,
+    markNotificationReadApi,
+    markAllNotificationsReadApi,
+} from "../../api/notifications";
 import styles from "./Notifications.module.css";
 
 const INITIAL_NOTIFICATIONS = [
@@ -149,6 +159,65 @@ const FILTER_TABS = [
     { id: "other", label: "Other" },
 ];
 
+const getFilterTabsForRole = (role) => {
+    const r = String(role || "").toUpperCase();
+    if (r === "STUDENT") {
+        return [
+            { id: "all", label: "All" },
+            { id: "messages", label: "Messages" },
+            { id: "posts", label: "Posts" },
+        ];
+    }
+    if (r === "ALUMNI") {
+        return [
+            { id: "all", label: "All" },
+            { id: "messages", label: "Messages" },
+            { id: "likes", label: "Likes" },
+            { id: "comments", label: "Comments" },
+        ];
+    }
+    if (r === "ADMIN") {
+        return [
+            { id: "all", label: "All" },
+            { id: "approvals", label: "Approvals" },
+        ];
+    }
+    return FILTER_TABS;
+};
+
+const formatRelativeTime = (isoDate) => {
+    if (!isoDate) return "";
+    const diffMs = Date.now() - new Date(isoDate).getTime();
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return "Just now";
+    if (mins < 60) return `${mins} minute${mins > 1 ? "s" : ""} ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} hour${hrs > 1 ? "s" : ""} ago`;
+    const days = Math.floor(hrs / 24);
+    if (days === 1) return "Yesterday";
+    if (days < 7) return `${days} days ago`;
+    return new Date(isoDate).toLocaleDateString();
+};
+
+const mapApiNotification = (n) => {
+    const sender = n.sender || {};
+    return {
+        id: n._id || n.id,
+        category: n.category || "other",
+        typeLabel: n.typeLabel || "Update",
+        senderName:
+            sender.displayName || sender.name || sender.email || "Alumni Portal",
+        senderAvatar: sender.profilePic || "",
+        description: n.description || "",
+        preview: n.preview || "",
+        context: n.context || "",
+        targetUrl: n.targetUrl ?? "",
+        referenceId: n.referenceId || null,
+        timestamp: formatRelativeTime(n.createdAt),
+        unread: Boolean(n.unread),
+    };
+};
+
 const getInitials = (name = "") =>
     name
         .split(" ")
@@ -163,8 +232,12 @@ const getTypeIcon = (category) => {
             return FileText;
         case "comments":
             return MessageSquare;
+        case "likes":
+            return Heart;
         case "messages":
             return MessageCircle;
+        case "approvals":
+            return ShieldCheck;
         case "connections":
             return UserPlus;
         default:
@@ -203,8 +276,72 @@ const SenderAvatar = ({ name, avatar, category }) => {
 };
 
 const Notifications = () => {
-    const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+    const navigate = useNavigate();
+    const currentUser = getUser();
+    const currentRole = String(
+        getRole() || currentUser?.role || "STUDENT"
+    ).toUpperCase();
+    const basePath =
+        currentRole === "ADMIN"
+            ? "/admin"
+            : currentRole === "ALUMNI"
+              ? "/alumni"
+              : "/student";
+    const filterTabs = getFilterTabsForRole(currentRole);
+
+    const [notifications, setNotifications] = useState([]);
     const [activeFilter, setActiveFilter] = useState("all");
+    const [browserPerm, setBrowserPerm] = useState(() =>
+        typeof window !== "undefined" && "Notification" in window
+            ? window.Notification.permission
+            : "unsupported"
+    );
+
+    const handleEnableBrowserNotifications = async () => {
+        if (typeof window === "undefined" || !("Notification" in window)) return;
+        try {
+            const perm = await window.Notification.requestPermission();
+            setBrowserPerm(perm);
+        } catch (err) {
+            console.error("Notification permission error:", err);
+        }
+    };
+
+    useEffect(() => {
+        let mounted = true;
+        fetchNotifications("all")
+            .then((res) => {
+                if (!mounted) return;
+                setNotifications((res.notifications || []).map(mapApiNotification));
+            })
+            .catch((err) => {
+                console.error("Failed to load notifications:", err);
+            });
+        return () => {
+            mounted = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        const token = getToken();
+        if (!token) return;
+        const socket = io("http://localhost:5000", {
+            auth: { token },
+        });
+
+        socket.on("notification:new", (notif) => {
+            if (!notif) return;
+            const mapped = mapApiNotification(notif);
+            setNotifications((prev) => {
+                if (prev.some((n) => n.id === mapped.id)) return prev;
+                return [mapped, ...prev];
+            });
+        });
+
+        return () => {
+            socket.disconnect();
+        };
+    }, []);
 
     const totalCount = notifications.length;
     const unreadCount = notifications.filter((item) => item.unread).length;
@@ -219,18 +356,70 @@ const Notifications = () => {
         return notifications.filter((item) => item.category === tabId).length;
     };
 
-    const handleMarkAsRead = (id) => {
-        setNotifications((prev) =>
-            prev.map((item) =>
-                item.id === id ? { ...item, unread: false } : item
-            )
-        );
+    const resolveTargetRoute = (item) => {
+        let path = item.targetUrl;
+        if (!path) {
+            switch (item.category) {
+                case "messages":
+                    path = "/messages";
+                    break;
+                case "approvals":
+                    path = String(item.typeLabel || "")
+                        .toLowerCase()
+                        .includes("alumni")
+                        ? "/alumni-approval"
+                        : "/post-approval";
+                    break;
+                case "connections":
+                    path = "/members";
+                    break;
+                case "posts":
+                case "likes":
+                case "comments":
+                    path = "";
+                    break;
+                default:
+                    path = "/events";
+                    break;
+            }
+        }
+
+        if (path === "/messages" && item.referenceId) {
+            return `${basePath}/messages?conversationId=${encodeURIComponent(
+                item.referenceId
+            )}`;
+        }
+        if (path === "" && item.referenceId) {
+            return `${basePath}#job-${item.referenceId}`;
+        }
+        return `${basePath}${path}`;
     };
 
-    const handleMarkAllAsRead = () => {
+    const handleMarkAsRead = async (item) => {
+        if (item.unread) {
+            setNotifications((prev) =>
+                prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n))
+            );
+            try {
+                await markNotificationReadApi(item.id);
+                window.dispatchEvent(new Event("notifications:updated"));
+            } catch (err) {
+                console.error("Failed to mark notification read:", err);
+            }
+        }
+        navigate(resolveTargetRoute(item));
+    };
+
+    const handleMarkAllAsRead = async () => {
         setNotifications((prev) =>
             prev.map((item) => ({ ...item, unread: false }))
         );
+        try {
+            await markAllNotificationsReadApi();
+            window.dispatchEvent(new Event("notifications:updated"));
+        } catch (err) {
+            console.error("Failed to mark all notifications read:", err);
+        }
     };
 
     return (
@@ -264,6 +453,17 @@ const Notifications = () => {
                             </div>
                         </div>
 
+                        {browserPerm === "default" && (
+                            <button
+                                type="button"
+                                className={styles.markAllBtn}
+                                onClick={handleEnableBrowserNotifications}
+                            >
+                                <Bell size={16} />
+                                <span>Enable Push</span>
+                            </button>
+                        )}
+
                         <button
                             type="button"
                             className={styles.markAllBtn}
@@ -281,7 +481,7 @@ const Notifications = () => {
                     className={styles.filterBar}
                     aria-label="Notification categories"
                 >
-                    {FILTER_TABS.map((tab) => {
+                    {filterTabs.map((tab) => {
                         const isActive = activeFilter === tab.id;
                         const count = getCategoryCount(tab.id);
                         return (
@@ -337,7 +537,7 @@ const Notifications = () => {
                                                 : styles.itemRead
                                         }`}
                                         onClick={() =>
-                                            handleMarkAsRead(item.id)
+                                            handleMarkAsRead(item)
                                         }
                                     >
                                         <SenderAvatar

@@ -5,6 +5,14 @@ import path from "path";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
 import Post from "../../models/post.js";
 import PrePost from "../../models/prePost.js";
+import { Types } from "mongoose";
+import {
+  extractOptionalUserId,
+  buildUserRecommendationContext,
+  scorePostForUser,
+  applyAuthorDiversity,
+} from "../../service/recommendation.service.js";
+import { notifyUsersByRole } from "../../utils/createNotification.js";
 import User from "../../models/User.js";
 
 const JOB_FIELDS = [
@@ -252,6 +260,17 @@ export const createPost = async (
       status: "PENDING",
     });
 
+    await notifyUsersByRole("ADMIN", {
+      senderId: user._id,
+      category: "approvals",
+      typeLabel: "Post Approval",
+      description: "submitted a new post for approval.",
+      preview: title,
+      context: "Pending admin approval",
+      targetUrl: "/post-approval",
+      referenceId: post._id,
+    });
+
     // -----------------------------------------
     // 11. Response
     // -----------------------------------------
@@ -281,33 +300,137 @@ export const createPost = async (
 // =============================================
 
 export const getPosts = async (
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> => {
   try {
-    const posts = await Post.find()
-      .populate(
-        "author",
-        "name email photo"
-      )
-      .sort({
-        createdAt: -1,
+    const mode = String(req.query.mode || "recommended");
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const skip = (page - 1) * limit;
+
+    const userId = extractOptionalUserId(req.headers.authorization);
+    const savedPostIds = new Set<string>();
+    if (userId) {
+      const me = await User.findById(userId).select("savedPosts").lean();
+      for (const sid of me?.savedPosts || []) {
+        savedPostIds.add(sid.toString());
+      }
+    }
+
+    if (mode === "latest") {
+      const [posts, total] = await Promise.all([
+        Post.find()
+          .populate("author", "name displayName email profilePic")
+          .populate("comments.user", "name displayName username profilePic")
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Post.countDocuments(),
+      ]);
+
+      const enriched = posts.map((post: any) => ({
+        ...post,
+        isLiked: Boolean(
+          userId && post.likedBy?.some((id: any) => id.toString() === userId)
+        ),
+        isSaved: savedPostIds.has(post._id.toString()),
+      }));
+
+      res.status(200).json({
+        success: true,
+        mode,
+        posts: enriched,
+        page,
+        limit,
+        total,
+        hasMore: skip + posts.length < total,
       });
+      return;
+    }
+
+    const ctx = await buildUserRecommendationContext(userId);
+
+    const candidates = await Post.find()
+      .populate("author", "name displayName email profilePic")
+      .populate("comments.user", "name displayName username profilePic")
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    const scored = candidates.map((post) => {
+      const { score, reason } = scorePostForUser(post, ctx);
+      return {
+        ...post,
+        isLiked: Boolean(
+          userId && (post as any).likedBy?.some((id: any) => id.toString() === userId)
+        ),
+        isSaved: savedPostIds.has(post._id.toString()),
+        _score: score,
+        recommendationScore: score,
+        recommendationReason: reason,
+      };
+    });
+
+    const diversified = applyAuthorDiversity(scored);
+    const total = diversified.length;
+    const pagedPosts = diversified.slice(skip, skip + limit).map((p) => {
+      const { _score, _diversifiedScore, viewedBy, ...clean } = p as any;
+      return clean;
+    });
 
     res.status(200).json({
       success: true,
-      posts,
+      mode: "recommended",
+      posts: pagedPosts,
+      page,
+      limit,
+      total,
+      hasMore: skip + pagedPosts.length < total,
     });
-
   } catch (error) {
-    console.error(
-      "Fetch posts error:",
-      error
-    );
+    console.error("Fetch posts error:", error);
 
     res.status(500).json({
-      message:
-        "Internal server error while fetching posts",
+      message: "Internal server error while fetching posts",
     });
+  }
+};
+
+export const recordPostView = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const postId = String(req.params.postId || req.body?.postId || "");
+    if (!Types.ObjectId.isValid(postId)) {
+      res.status(400).json({ success: false, message: "Valid postId is required" });
+      return;
+    }
+
+    const userId = extractOptionalUserId(req.headers.authorization);
+    const update: Record<string, unknown> = { $inc: { views: 1 } };
+    if (userId) {
+      update.$addToSet = { viewedBy: new Types.ObjectId(userId) };
+    }
+
+    const updated = await Post.findByIdAndUpdate(postId, update, {
+      new: true,
+    }).select("views");
+
+    if (!updated) {
+      res.status(404).json({ success: false, message: "Post not found" });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      postId,
+      views: updated.views,
+    });
+  } catch (error) {
+    console.error("recordPostView error:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
   }
 };

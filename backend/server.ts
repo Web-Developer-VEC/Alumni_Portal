@@ -1,7 +1,9 @@
 ﻿import "dotenv/config";
+import { createServer } from "http";
 import express, { type Request, type Response } from "express";
 import cors from "cors";
 import connectDB from "./config/db.js";
+import { initSocket } from "./config/socket.js";
 
 import passport from "./config/passport.js";
 import session from "express-session";
@@ -26,7 +28,7 @@ app.use(express.urlencoded({ extended: true }));
 // API REQUEST & RESPONSE LOGGER
 app.use((req, res, next) => {
   const startTime = Date.now();
-  let responseBody = null;
+  let responseBody: unknown = null;
 
   // Capture JSON response
   const originalJson = res.json;
@@ -112,7 +114,9 @@ app.get("/", (req: Request, res: Response) => {
 });
 
 const PORT = process.env.PORT || 5000;
+const httpServer = createServer(app);
+initSocket(httpServer);
 
-app.listen(PORT, () => {
+httpServer.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

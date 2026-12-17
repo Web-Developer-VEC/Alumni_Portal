@@ -16,7 +16,7 @@ router.get(
 router.get(
   "/google/callback",
   passport.authenticate("google", {
-    failureRedirect: "http://localhost:5173?login=failed",
+    failureRedirect: `${process.env.CLIENT_URL || "http://localhost:5173"}/login?error=${encodeURIComponent("Google authentication failed.")}`,
   }),
   googleLogin
 );

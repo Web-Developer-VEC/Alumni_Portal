@@ -4,11 +4,15 @@ import multer from "multer";
 import {
   createPost,
   getPosts,
+  recordPostView,
 } from "../../controllers/posts/post.controller.js";
 
 import {
+  toggleLike,
   likePost,
   unlikePost,
+  sharePost,
+  toggleSavePost,
   addComment,
   getComments,
   deleteComment,
@@ -32,18 +36,26 @@ router.post(
   createPost
 );
 
-// Get posts
-router.get(
-  "/",
-  getPosts
-);
+// Get posts (smart recommended feed by default, paginated)
+router.get("/", getPosts);
+router.get("/feed", getPosts);
+
+// Record post view for recommendation feedback
+router.post("/:postId/view", recordPostView);
 
 
-// Like a post       body: { postId, email, Userrole }
+// Like / Toggle / Unlike a post
 router.post("/like", likePost);
-
-// Unlike a post     body: { postId, email, Userrole }
+router.post("/like/toggle", toggleLike);
 router.delete("/like", unlikePost);
+
+// Share a post
+router.post("/share", sharePost);
+router.post("/:postId/share", sharePost);
+
+// Save / Bookmark a post to user's profile
+router.post("/save", toggleSavePost);
+router.post("/:postId/save", toggleSavePost);
 
 // -----------------------------------------
 // Comments

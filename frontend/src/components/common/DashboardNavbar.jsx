@@ -52,6 +52,11 @@ import VECLOGO from "../../assets/VEC_Logo.png";
 
 import Profile from "../../assets/profile.jpg";
 
+import { io } from "socket.io-client";
+import { getToken, getUser } from "../../api/session";
+import { fetchNotifications } from "../../api/notifications";
+import { fetchConversations } from "../../api/messages";
+
 import styles from "./DashboardNavbar.module.css";
 
 
@@ -70,6 +75,8 @@ const Navbar = () => {
 
   const [searchFocused, setSearchFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
 
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -674,6 +681,85 @@ const Navbar = () => {
 
     roleNavigation[role] || [];
 
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return;
+    let mounted = true;
+
+    const refreshCounts = async () => {
+      try {
+        const notifRes = await fetchNotifications("all", 1, 1);
+        if (mounted) {
+          setUnreadNotifications(Number(notifRes?.unreadCount || 0));
+        }
+      } catch {
+        // ignore
+      }
+
+      if (role !== "ADMIN") {
+        try {
+          const convRes = await fetchConversations("all");
+          if (mounted) {
+            const totalUnread = (convRes?.conversations || [])
+              .filter((c) => c.status !== "REJECTED")
+              .reduce((sum, c) => sum + Number(c.unreadCount || 0), 0);
+            setUnreadMessages(totalUnread);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    refreshCounts();
+    window.addEventListener("notifications:updated", refreshCounts);
+
+    return () => {
+      mounted = false;
+      window.removeEventListener("notifications:updated", refreshCounts);
+    };
+  }, [location.pathname, role]);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return;
+    const currentUser = getUser();
+    const myId = currentUser?.id || currentUser?._id;
+    const socket = io("http://localhost:5000", {
+      auth: { token },
+    });
+
+    socket.on("notification:new", () => {
+      setUnreadNotifications((prev) => prev + 1);
+    });
+
+    socket.on("message:new", ({ message }) => {
+      const senderId =
+        typeof message?.sender === "object"
+          ? message?.sender?._id || message?.sender?.id
+          : message?.sender;
+      if (senderId && senderId !== myId) {
+        setUnreadMessages((prev) => prev + 1);
+      }
+    });
+
+    socket.on("message:read", () => {
+      if (role === "ADMIN") return;
+      fetchConversations("all")
+        .then((convRes) => {
+          const totalUnread = (convRes?.conversations || [])
+            .filter((c) => c.status !== "REJECTED")
+            .reduce((sum, c) => sum + Number(c.unreadCount || 0), 0);
+          setUnreadMessages(totalUnread);
+        })
+        .catch(() => {});
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [role]);
+
 
 
   /* =========================================================
@@ -1156,17 +1242,41 @@ const Navbar = () => {
 
                   ) : (
 
-
-
-                    <Icon
-
-                      size={20}
-
-                      strokeWidth={1.9}
-
-                    />
-
-
+                    <span style={{ position: "relative", display: "inline-flex" }}>
+                      <Icon
+                        size={20}
+                        strokeWidth={1.9}
+                      />
+                      {((item.id === "notifications" && unreadNotifications > 0) ||
+                        (item.id === "messages" && unreadMessages > 0)) && (
+                        <span
+                          style={{
+                            position: "absolute",
+                            top: "-6px",
+                            right: "-8px",
+                            minWidth: "16px",
+                            height: "16px",
+                            padding: "0 4px",
+                            borderRadius: "999px",
+                            background: "#dc2626",
+                            color: "#ffffff",
+                            fontSize: "10px",
+                            fontWeight: 700,
+                            lineHeight: "16px",
+                            textAlign: "center",
+                            boxShadow: "0 0 0 2px #ffffff",
+                          }}
+                        >
+                          {(() => {
+                            const count =
+                              item.id === "notifications"
+                                ? unreadNotifications
+                                : unreadMessages;
+                            return count > 99 ? "99+" : count;
+                          })()}
+                        </span>
+                      )}
+                    </span>
 
                   )}
 
