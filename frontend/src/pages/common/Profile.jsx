@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from "react";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+
 import {
   UserRound,
   GraduationCap,
@@ -12,233 +14,281 @@ import {
   Phone,
   CalendarDays,
   VenusAndMars,
-  Hash,
+  IdCard,
   Building2,
   Link as LinkIcon,
-  CheckCircle2,
+  Clock,
+  ChevronRight,
 } from "lucide-react";
+
 import styles from "./Profile.module.css";
+import api from "../../api/api";
+
+const PROFILE_API = "/general/profile";
 
 /* =========================================================
-   DUMMY DATA
-   Replace this later with backend API data
-========================================================= */
-
-const dummyProfiles = {
-  STUDENT: {
-    role: "STUDENT",
-
-    personal: {
-      fullName: "Priyadharsan T",
-      dateOfBirth: "12 June 2004",
-      gender: "Male",
-      mobile: "+91 98765 43210",
-      email: "priyadharsan@example.com",
-    },
-
-    education: {
-      registerNumber: "22AD123",
-      programme: "B.Tech",
-      department: "AI & Data Science",
-      batch: "2022 - 2026",
-    },
-
-    address: {
-      address: "12, Anna Nagar",
-      city: "Chennai",
-      state: "Tamil Nadu",
-      country: "India",
-      pincode: "600040",
-    },
-
-    status: {
-      currentStatus: "Currently Studying",
-      organization: "",
-      designation: "",
-      industry: "",
-      workLocation: "",
-      officialEmail: "",
-      linkedin: "",
-    },
-
-    posts: [
-      {
-        id: 1,
-        title: "AI Internship Opportunity",
-        description:
-          "Sharing an internship opportunity for students interested in Artificial Intelligence and Machine Learning.",
-        date: "05 October 2026",
-      },
-      {
-        id: 2,
-        title: "Campus Placement Preparation",
-        description:
-          "A few useful resources for students preparing for upcoming placement interviews.",
-        date: "28 September 2026",
-      },
-    ],
-  },
-
-  ALUMNI: {
-    role: "ALUMNI",
-
-    personal: {
-      fullName: "Priyadharsan T",
-      dateOfBirth: "12 June 2004",
-      gender: "Male",
-      mobile: "+91 98765 43210",
-      email: "priyadharsan@example.com",
-    },
-
-    education: {
-      registerNumber: "22AD123",
-      programme: "B.Tech",
-      department: "AI & Data Science",
-      batch: "2022 - 2026",
-    },
-
-    address: {
-      address: "12, Anna Nagar",
-      city: "Chennai",
-      state: "Tamil Nadu",
-      country: "India",
-      pincode: "600040",
-    },
-
-    status: {
-      currentStatus: "Working",
-      organization: "ABC Technologies",
-      designation: "Software Engineer",
-      industry: "Information Technology",
-      workLocation: "Chennai, Tamil Nadu",
-      officialEmail: "priyadharsan@abctech.com",
-      linkedin: "https://linkedin.com/in/priyadharsan",
-    },
-
-    posts: [
-      {
-        id: 1,
-        title: "Software Engineer Opening",
-        description:
-          "Our organization is looking for talented graduates interested in software development.",
-        date: "03 October 2026",
-      },
-      {
-        id: 2,
-        title: "Placement Preparation Tips",
-        description:
-          "Sharing practical interview preparation tips for final-year students.",
-        date: "20 September 2026",
-      },
-    ],
-  },
-
-  ADMIN: {
-    role: "ADMIN",
-
-    personal: {
-      fullName: "VEC Administrator",
-      email: "admin@vec.edu.in",
-      mobile: "+91 98765 11111",
-      department: "Administration",
-    },
-  },
-};
-
-/* =========================================================
-   ROLE BASED NAVIGATION
-========================================================= */
-
-const STUDENT_NAVIGATION = [
-  {
-    id: "personal",
-    label: "Personal Details",
-    icon: UserRound,
-  },
-  {
-    id: "education",
-    label: "Education Details",
-    icon: GraduationCap,
-  },
-  {
-    id: "address",
-    label: "Address Details",
-    icon: MapPin,
-  },
-  {
-    id: "status",
-    label: "Current Status",
-    icon: BriefcaseBusiness,
-  },
-  {
-    id: "posts",
-    label: "Your Posts",
-    icon: FileText,
-  },
-];
-
-const ALUMNI_NAVIGATION = [
-  {
-    id: "personal",
-    label: "Personal Details",
-    icon: UserRound,
-  },
-  {
-    id: "education",
-    label: "Education Details",
-    icon: GraduationCap,
-  },
-  {
-    id: "address",
-    label: "Address Details",
-    icon: MapPin,
-  },
-  {
-    id: "status",
-    label: "Current Status",
-    icon: BriefcaseBusiness,
-  },
-  {
-    id: "posts",
-    label: "Your Posts",
-    icon: FileText,
-  },
-];
-
-const ADMIN_NAVIGATION = [
-  {
-    id: "personal",
-    label: "Profile Details",
-    icon: UserRound,
-  },
-];
-
-/* =========================================================
-   GET SESSION USER
+   SESSION
 ========================================================= */
 
 const getSessionUser = () => {
   try {
-    const user =
+    const stored =
       sessionStorage.getItem("user") ||
       sessionStorage.getItem("sessionUser") ||
       localStorage.getItem("user");
 
-    if (!user) {
-      return {
-        role: "STUDENT",
-      };
-    }
-
-    return JSON.parse(user);
+    return stored ? JSON.parse(stored) : { role: "STUDENT" };
   } catch (error) {
-    console.error("Session user error:", error);
-
-    return {
-      role: "STUDENT",
-    };
+    console.error("Session parsing error:", error);
+    return { role: "STUDENT" };
   }
 };
+
+/* =========================================================
+   EMPTY PROFILE
+========================================================= */
+
+const createEmptyProfile = (role) => ({
+  role,
+  personal: {
+    fullName: "",
+    dateOfBirth: "",
+    gender: "",
+    mobile: "",
+    email: "",
+    department: "",
+    profileImage: "",
+  },
+  education: {
+    registerNumber: "",
+    programme: "",
+    department: "",
+    batch: "",
+  },
+  address: {
+    address: "",
+    city: "",
+    state: "",
+    country: "",
+    pincode: "",
+  },
+  status: {
+    currentStatus: role === "STUDENT" ? "Currently Studying" : "",
+    organization: "",
+    designation: "",
+    industry: "",
+    workLocation: "",
+    officialEmail: "",
+    linkedin: "",
+  },
+  posts: [],
+});
+
+/* =========================================================
+   RESPONSE EXTRACTION
+
+   Handles:
+   response.data
+   response.data.response
+   response.data.body
+   response.data.body.data
+========================================================= */
+
+const extractProfile = (input) => {
+  let current = input;
+
+  for (let i = 0; i < 10; i++) {
+    if (!current || typeof current !== "object") return {};
+
+    if (current.response && typeof current.response === "object") {
+      current = current.response;
+      continue;
+    }
+
+    if (typeof current.body === "string") {
+      try {
+        current = JSON.parse(current.body);
+        continue;
+      } catch {
+        return {};
+      }
+    }
+
+    if (current.body && typeof current.body === "object") {
+      current = current.body;
+      continue;
+    }
+
+    if (current.data && typeof current.data === "object") {
+      current = current.data;
+      continue;
+    }
+
+    if (current.profile && typeof current.profile === "object") {
+      current = current.profile;
+      continue;
+    }
+
+    return current;
+  }
+
+  return {};
+};
+
+const getBackendMessage = (data) => {
+  const extracted = extractProfile(data);
+
+  return (
+    extracted?.message ||
+    data?.message ||
+    data?.body?.message ||
+    data?.response?.body?.message ||
+    ""
+  );
+};
+
+/* =========================================================
+   MAP BACKEND DATA TO FRONTEND STATE
+========================================================= */
+
+const mapBackendToProfile = (responseData, role, sessionUser, previous) => {
+  const data = extractProfile(responseData);
+  const old = previous || createEmptyProfile(role);
+
+  // Main profile fields take priority over alumniProfile fields.
+  const source = {
+    ...(data.alumniProfile || {}),
+    ...data,
+  };
+
+  const pick = (...values) => {
+    for (const value of values) {
+      if (value !== undefined && value !== null) return value;
+    }
+    return "";
+  };
+
+  return {
+    ...old,
+
+    role: pick(source.role, role),
+
+    personal: {
+      ...old.personal,
+      fullName: pick(source.fullName, source.name, old.personal.fullName, sessionUser?.name),
+      dateOfBirth: pick(source.dateOfBirth, old.personal.dateOfBirth),
+      gender: pick(source.gender, old.personal.gender),
+      mobile: pick(source.mobileNumber, source.mobile, old.personal.mobile),
+      email: pick(source.email, sessionUser?.email, old.personal.email),
+      department: pick(source.department, old.personal.department),
+      profileImage: pick(
+        source.profilePic,
+        source.profilePhoto,
+        source.user?.profilePic,
+        old.personal.profileImage
+      ),
+    },
+
+    education: {
+      ...old.education,
+      registerNumber: pick(source.registerNumber, old.education.registerNumber),
+      programme: pick(source.programme, old.education.programme),
+      department: pick(source.department, old.education.department),
+      batch: pick(source.batch, old.education.batch),
+    },
+
+    address: {
+      ...old.address,
+      address: pick(source.address, old.address.address),
+      city: pick(source.city, old.address.city),
+      state: pick(source.state, old.address.state),
+      country: pick(source.country, old.address.country),
+      pincode: pick(source.pincode, old.address.pincode),
+    },
+
+    status: {
+      ...old.status,
+      currentStatus: pick(source.currentStatus, old.status.currentStatus),
+      organization: pick(source.company, source.organization, old.status.organization),
+      designation: pick(source.designation, old.status.designation),
+      industry: pick(source.industry, old.status.industry),
+      workLocation: pick(source.workLocation, old.status.workLocation),
+      officialEmail: pick(source.officialEmail, old.status.officialEmail),
+      linkedin: pick(source.linkedInUrl, source.linkedin, old.status.linkedin),
+    },
+
+    posts: Array.isArray(source.posts) ? source.posts : old.posts || [],
+  };
+};
+
+/* =========================================================
+   BUILD PUT PAYLOAD
+
+   Send a complete editable section, not just changed fields.
+   This is useful when the backend uses PUT to update a section.
+
+   Do not send immutable/read-only fields.
+========================================================= */
+
+const buildPayload = (formData, activePage) => {
+  if (activePage === "personal") {
+    return {
+      personal: {
+        fullName: formData.personal.fullName,
+        dateOfBirth: formData.personal.dateOfBirth,
+        gender: formData.personal.gender,
+        mobile: formData.personal.mobile,
+      },
+    };
+  }
+
+  if (activePage === "address") {
+    return {
+      address: {
+        address: formData.address.address,
+        city: formData.address.city,
+        state: formData.address.state,
+        country: formData.address.country,
+        pincode: formData.address.pincode,
+      },
+    };
+  }
+
+  if (activePage === "status") {
+    return {
+      status: {
+        organization: formData.status.organization,
+        designation: formData.status.designation,
+        industry: formData.status.industry,
+        workLocation: formData.status.workLocation,
+        officialEmail: formData.status.officialEmail,
+        linkedin: formData.status.linkedin,
+      },
+    };
+  }
+
+  return {};
+};
+
+/* =========================================================
+   NAVIGATION
+========================================================= */
+
+const STUDENT_NAVIGATION = [
+  { id: "personal", label: "Personal Details", icon: UserRound },
+  { id: "education", label: "Education Details", icon: GraduationCap },
+  { id: "address", label: "Address Details", icon: MapPin },
+  { id: "status", label: "Current Status", icon: BriefcaseBusiness },
+];
+
+const ALUMNI_NAVIGATION = [
+  ...STUDENT_NAVIGATION,
+  { id: "posts", label: "Your Posts", icon: FileText },
+];
+
+const ADMIN_NAVIGATION = [
+  { id: "personal", label: "Profile Details", icon: UserRound },
+];
 
 /* =========================================================
    PROFILE COMPONENT
@@ -247,1296 +297,746 @@ const getSessionUser = () => {
 const Profile = () => {
   const sessionUser = useMemo(() => getSessionUser(), []);
 
-  /*
-   * ROLE COMES FROM SESSION
-   */
-  const role = String(
-    sessionUser?.role || "STUDENT"
-  ).toUpperCase();
+  const role = String(sessionUser?.role || "STUDENT").toUpperCase();
 
-  /*
-   * Only these three roles are allowed
-   */
-  const userRole =
-    role === "ADMIN"
-      ? "ADMIN"
-      : role === "ALUMNI"
-      ? "ALUMNI"
-      : "STUDENT";
+  const userRole = ["STUDENT", "ALUMNI", "ADMIN"].includes(role)
+    ? role
+    : "STUDENT";
 
-  /*
-   * Get dummy data according to role
-   */
-  const initialProfile =
-    dummyProfiles[userRole];
+  const initialProfile = useMemo(
+    () => createEmptyProfile(userRole),
+    [userRole]
+  );
 
-  const [profile, setProfile] =
-    useState(initialProfile);
+  const [profile, setProfile] = useState(initialProfile);
+  const [formData, setFormData] = useState(initialProfile);
 
-  const [formData, setFormData] =
-    useState(initialProfile);
+  const [activePage, setActivePage] = useState("personal");
+  const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  const [activePage, setActivePage] =
-    useState("personal");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
 
-  const [editing, setEditing] =
-    useState(false);
+  const isAdmin = userRole === "ADMIN";
 
-  /*
-   * IMPORTANT:
-   *
-   * ADMIN:
-   * only personal/profile details
-   *
-   * STUDENT:
-   * all sections
-   *
-   * ALUMNI:
-   * all sections
-   */
   const navigation =
     userRole === "ADMIN"
       ? ADMIN_NAVIGATION
       : userRole === "ALUMNI"
-      ? ALUMNI_NAVIGATION
-      : STUDENT_NAVIGATION;
-
-  /*
-   * Extra safety:
-   * Admin can NEVER open another section.
-   */
-  const safeActivePage =
-    userRole === "ADMIN"
-      ? "personal"
-      : activePage;
+        ? ALUMNI_NAVIGATION
+        : STUDENT_NAVIGATION;
 
   const roleName =
     userRole === "ADMIN"
       ? "Administrator"
       : userRole === "ALUMNI"
-      ? "Alumni"
-      : "Student";
+        ? "Alumni"
+        : "Student";
 
   const displayName =
-    profile?.personal?.fullName ||
-    sessionUser?.name ||
-    "User";
+    profile.personal.fullName || sessionUser?.name || "User";
+
+  const initials = displayName
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => word.charAt(0))
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  const activeNavigation = navigation.find(
+    (item) => item.id === activePage
+  );
+
+  const canEdit = ["personal", "address", "status"].includes(activePage);
 
   /* =========================================================
-     EDIT
+     GET PROFILE
+  ========================================================= */
+
+  const fetchProfile = useCallback(async (showLoader = true) => {
+    try {
+      if (showLoader) setLoading(true);
+
+      setErrorMessage("");
+
+      console.log("--------------------------------");
+      console.log("PROFILE GET REQUEST");
+      console.log("URL:", PROFILE_API);
+      console.log("--------------------------------");
+
+      const response = await api.get(PROFILE_API);
+
+      console.log("PROFILE GET HTTP STATUS:", response.status);
+      console.log("PROFILE GET RAW DATA:", response.data);
+
+      const extracted = extractProfile(response.data);
+
+      if (extracted.success === false) {
+        throw new Error(extracted.message || "Profile fetch failed.");
+      }
+
+      if (!extracted || Object.keys(extracted).length === 0) {
+        throw new Error("The profile API returned empty data.");
+      }
+
+      setProfile((previous) => {
+        const mapped = mapBackendToProfile(
+          response.data,
+          userRole,
+          sessionUser,
+          previous
+        );
+
+        setFormData(mapped);
+        return mapped;
+      });
+
+      return response.data;
+    } catch (error) {
+      console.error("PROFILE GET ERROR:", error);
+      console.error("GET ERROR STATUS:", error.response?.status);
+      console.error("GET ERROR DATA:", error.response?.data);
+
+      setErrorMessage(
+        getBackendMessage(error.response?.data) ||
+        error.message ||
+        "Unable to load profile."
+      );
+
+      throw error;
+    } finally {
+      if (showLoader) setLoading(false);
+    }
+  }, [sessionUser, userRole]);
+
+  useEffect(() => {
+    fetchProfile(true).catch(() => {});
+  }, [fetchProfile]);
+
+  /* =========================================================
+     EDIT HANDLERS
   ========================================================= */
 
   const handleEdit = () => {
+    if (!canEdit || saving) return;
+
     setFormData(profile);
     setEditing(true);
+    setErrorMessage("");
+    setSuccessMessage("");
   };
 
   const handleCancel = () => {
     setFormData(profile);
     setEditing(false);
+    setErrorMessage("");
   };
 
-  const handleSave = () => {
-    setProfile(formData);
-    setEditing(false);
-
-    /*
-     * FUTURE BACKEND:
-     *
-     * await fetch("/api/profile", {
-     *   method: "PUT",
-     *   headers: {
-     *     "Content-Type": "application/json"
-     *   },
-     *   body: JSON.stringify(formData)
-     * });
-     */
-  };
-
-  /* =========================================================
-     CHANGE FIELD
-  ========================================================= */
-
-  const handleChange = (
-    section,
-    field,
-    value
-  ) => {
+  const handleChange = (section, field, value) => {
     setFormData((previous) => ({
       ...previous,
-
       [section]: {
         ...previous[section],
-
         [field]: value,
       },
     }));
   };
 
   /* =========================================================
-     INITIALS
+     SAVE PROFILE TO BACKEND
   ========================================================= */
 
-  const getInitials = () => {
-    return displayName
-      .split(" ")
-      .filter(Boolean)
-      .map((name) =>
-        name.charAt(0)
-      )
-      .slice(0, 2)
-      .join("")
-      .toUpperCase();
+  const handleSave = async () => {
+    if (saving) return;
+
+    try {
+      setSaving(true);
+      setErrorMessage("");
+      setSuccessMessage("");
+
+      const payload = buildPayload(formData, activePage);
+
+      if (Object.keys(payload).length === 0) {
+        setErrorMessage("This section cannot be edited.");
+        return;
+      }
+
+      console.log("================================");
+      console.log("PROFILE PUT REQUEST");
+      console.log("URL:", PROFILE_API);
+      console.log("METHOD: PUT");
+      console.log("PAYLOAD:", payload);
+      console.log("JSON PAYLOAD:", JSON.stringify(payload, null, 2));
+      console.log("================================");
+
+      const response = await api.put(PROFILE_API, payload);
+
+      console.log("PROFILE PUT HTTP STATUS:", response.status);
+      console.log("PROFILE PUT RESPONSE:", response.data);
+
+      const result = extractProfile(response.data);
+
+      if (result.success === false) {
+        throw new Error(result.message || "Backend rejected the update.");
+      }
+
+      /*
+       * Optimistically update the visible values after the PUT succeeds.
+       * The GET request below then replaces these with saved backend data.
+       */
+
+      setProfile((previous) => ({
+        ...previous,
+        [activePage]: {
+          ...previous[activePage],
+          ...formData[activePage],
+        },
+      }));
+
+      setFormData((previous) => ({
+        ...previous,
+        [activePage]: {
+          ...previous[activePage],
+          ...formData[activePage],
+        },
+      }));
+
+      setEditing(false);
+
+      /*
+       * Verify that the backend returns the updated MongoDB values.
+       */
+
+      try {
+        await fetchProfile(false);
+        setSuccessMessage(
+          getBackendMessage(response.data) ||
+          "Profile updated and refreshed successfully."
+        );
+      } catch (refreshError) {
+        console.error("Profile saved, but refresh failed:", refreshError);
+
+        setSuccessMessage(
+          "Update request succeeded, but the latest profile could not be refreshed. Please reload to verify."
+        );
+      }
+    } catch (error) {
+      console.error("================================");
+      console.error("PROFILE PUT ERROR:", error);
+      console.error("HTTP STATUS:", error.response?.status);
+      console.error("BACKEND ERROR RESPONSE:", error.response?.data);
+      console.error("REQUEST PAYLOAD:", buildPayload(formData, activePage));
+      console.error("ERROR MESSAGE:", error.message);
+      console.error("================================");
+
+      setErrorMessage(
+        getBackendMessage(error.response?.data) ||
+        error.response?.data?.error ||
+        error.message ||
+        "Failed to update profile."
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   /* =========================================================
-     RENDER
+     NAVIGATION
+  ========================================================= */
+
+  const handleNavigation = (page) => {
+    setActivePage(page);
+    setEditing(false);
+    setFormData(profile);
+    setErrorMessage("");
+    setSuccessMessage("");
+  };
+
+  /* =========================================================
+     FIELD RENDERER
+  ========================================================= */
+
+  const renderField = (
+    section,
+    field,
+    label,
+    icon,
+    options = {}
+  ) => {
+    const {
+      required = false,
+      fullWidth = false,
+      type = "text",
+      multiline = false,
+      readOnly = false,
+    } = options;
+
+    const value = formData?.[section]?.[field] ?? "";
+    const editable = editing && !readOnly;
+
+    return (
+      <div
+        className={`${styles.field} ${fullWidth ? styles.fullWidth : ""}`}
+        key={`${section}-${field}`}
+      >
+        <label className={styles.fieldLabel}>
+          {label}
+          {required && <span className={styles.required}>*</span>}
+        </label>
+
+        <div className={styles.fieldBox}>
+          <span className={styles.fieldIcon}>{icon}</span>
+
+          {editable ? (
+            multiline ? (
+              <textarea
+                className={styles.fieldInput}
+                value={value}
+                placeholder={`Enter ${label.toLowerCase()}`}
+                onChange={(event) =>
+                  handleChange(section, field, event.target.value)
+                }
+              />
+            ) : (
+              <input
+                className={styles.fieldInput}
+                type={type}
+                value={value}
+                placeholder={`Enter ${label.toLowerCase()}`}
+                onChange={(event) =>
+                  handleChange(section, field, event.target.value)
+                }
+              />
+            )
+          ) : (
+            <span
+              className={`${styles.fieldValue} ${
+                !value ? styles.emptyValue : ""
+              }`}
+            >
+              {value || "Not provided"}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  /* =========================================================
+     SECTION HEADING
+  ========================================================= */
+
+  const SectionHeading = ({ title, description }) => (
+    <div className={styles.sectionHeading}>
+      <div>
+        <span className={styles.sectionEyebrow}>
+          {userRole} PROFILE
+        </span>
+        <h2>{title}</h2>
+        <p>{description}</p>
+      </div>
+    </div>
+  );
+
+  /* =========================================================
+     PERSONAL DETAILS
+  ========================================================= */
+
+  const renderPersonalDetails = () => (
+    <section className={styles.sectionContent}>
+      <SectionHeading
+        title={isAdmin ? "Profile Details" : "Personal Details"}
+        description="View and update your personal information."
+      />
+
+      <div className={styles.fieldGrid}>
+        {renderField("personal", "fullName", "Full Name", <UserRound />, {
+          required: true,
+        })}
+
+        {!isAdmin && (
+          <>
+            {renderField(
+              "personal",
+              "dateOfBirth",
+              "Date of Birth",
+              <CalendarDays />,
+              { type: "date" }
+            )}
+
+            {renderField(
+              "personal",
+              "gender",
+              "Gender",
+              <VenusAndMars />
+            )}
+          </>
+        )}
+
+        {renderField("personal", "mobile", "Mobile Number", <Phone />, {
+          required: true,
+          type: "tel",
+        })}
+
+        {renderField("personal", "email", "Email Address", <Mail />, {
+          type: "email",
+          readOnly: true,
+        })}
+
+        {isAdmin &&
+          renderField(
+            "personal",
+            "department",
+            "Department",
+            <Building2 />,
+            { readOnly: true }
+          )}
+      </div>
+    </section>
+  );
+
+  /* =========================================================
+     EDUCATION DETAILS - READ ONLY
+  ========================================================= */
+
+  const renderEducationDetails = () => (
+    <section className={styles.sectionContent}>
+      <SectionHeading
+        title="Education Details"
+        description="Your academic and college information."
+      />
+
+      <div className={styles.readOnlyNotice}>
+        <GraduationCap size={18} />
+        <span>
+          Education details are read-only and cannot be edited here.
+        </span>
+      </div>
+
+      <div className={styles.fieldGrid}>
+        {renderField("education", "registerNumber", "Register Number", <IdCard />, {
+          readOnly: true,
+        })}
+
+        {renderField("education", "programme", "Programme", <GraduationCap />, {
+          readOnly: true,
+        })}
+
+        {renderField("education", "department", "Department", <Building2 />, {
+          readOnly: true,
+        })}
+
+        {renderField("education", "batch", "Batch", <CalendarDays />, {
+          readOnly: true,
+        })}
+      </div>
+    </section>
+  );
+
+  /* =========================================================
+     ADDRESS DETAILS
+  ========================================================= */
+
+  const renderAddressDetails = () => (
+    <section className={styles.sectionContent}>
+      <SectionHeading
+        title="Address Details"
+        description="Manage your residential address information."
+      />
+
+      <div className={styles.fieldGrid}>
+        {renderField("address", "address", "Address", <MapPin />, {
+          fullWidth: true,
+        })}
+
+        {renderField("address", "city", "City", <MapPin />)}
+        {renderField("address", "state", "State", <MapPin />)}
+        {renderField("address", "country", "Country", <MapPin />)}
+        {renderField("address", "pincode", "Pincode", <MapPin />)}
+      </div>
+    </section>
+  );
+
+  /* =========================================================
+     CURRENT STATUS
+  ========================================================= */
+
+  const renderCurrentStatus = () => (
+    <section className={styles.sectionContent}>
+      <SectionHeading
+        title="Current Status"
+        description="Manage your professional information."
+      />
+
+      <div className={styles.fieldGrid}>
+        {renderField("status", "currentStatus", "Current Status", <BriefcaseBusiness />, {
+          readOnly: true,
+        })}
+
+        {renderField("status", "organization", "Company / Organization", <Building2 />)}
+
+        {renderField("status", "designation", "Job Title / Designation", <BriefcaseBusiness />)}
+
+        {renderField("status", "industry", "Industry", <Building2 />)}
+
+        {renderField("status", "workLocation", "Work Location", <MapPin />)}
+
+        {renderField("status", "officialEmail", "Official Email", <Mail />, {
+          type: "email",
+        })}
+
+        {renderField("status", "linkedin", "LinkedIn URL", <LinkIcon />, {
+          fullWidth: true,
+          type: "url",
+        })}
+      </div>
+    </section>
+  );
+
+  /* =========================================================
+     POSTS
+  ========================================================= */
+
+  const renderPosts = () => (
+    <section className={styles.sectionContent}>
+      <SectionHeading
+        title="Your Posts"
+        description="View posts and opportunities shared by you."
+      />
+
+      <div className={styles.postsHeader}>
+        <div>
+          <FileText size={19} />
+          <span>Published Posts</span>
+        </div>
+
+        <span className={styles.postCount}>
+          {profile.posts?.length || 0} Posts
+        </span>
+      </div>
+
+      {profile.posts?.length ? (
+        <div className={styles.postsList}>
+          {profile.posts.map((post, index) => (
+            <article
+              className={styles.postCard}
+              key={post.id || post._id || index}
+            >
+              <div className={styles.postTop}>
+                <div className={styles.postCategory}>
+                  <FileText size={13} />
+                  ALUMNI POST
+                </div>
+
+                <span className={styles.postDate}>
+                  <Clock size={14} />
+                  {post.date || post.createdAt || ""}
+                </span>
+              </div>
+
+              <h3>{post.title}</h3>
+              <p>{post.description}</p>
+
+              <div className={styles.postFooter}>
+                <span>Shared by {displayName}</span>
+                <button type="button" className={styles.viewPostButton}>
+                  View Post
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className={styles.emptyPosts}>
+          <FileText size={32} />
+          <h3>No posts yet</h3>
+          <p>Your published posts will appear here.</p>
+        </div>
+      )}
+    </section>
+  );
+
+  /* =========================================================
+     LOADING
+  ========================================================= */
+
+  if (loading) {
+    return (
+      <div className={styles.profilePage}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            minHeight: "60vh",
+          }}
+        >
+          Loading profile...
+        </div>
+      </div>
+    );
+  }
+
+  /* =========================================================
+     MAIN UI
   ========================================================= */
 
   return (
     <div className={styles.profilePage}>
-
       <div className={styles.profileLayout}>
-
-        {/* =====================================================
-            LEFT SIDEBAR
-        ===================================================== */}
-
         <aside className={styles.sidebar}>
-
           <div className={styles.profileIdentity}>
-
             <div className={styles.profileImageWrapper}>
+              {profile.personal.profileImage ? (
+                <img
+                  src={profile.personal.profileImage}
+                  alt={displayName}
+                  className={styles.profileImage}
+                  onError={(event) => {
+                    event.currentTarget.style.display = "none";
+                  }}
+                />
+              ) : (
+                <div className={styles.profileInitials}>{initials}</div>
+              )}
 
-              {/* ONLY ONE PROFILE IMAGE / ICON */}
-              <div className={styles.profileImage}>
-                {getInitials()}
-              </div>
-
-              <span
-                className={styles.onlineDot}
-              />
+              <span className={styles.onlineDot} />
             </div>
 
             <h2>{displayName}</h2>
+            <span className={styles.roleBadge}>{roleName}</span>
 
-            <span
-              className={styles.roleBadge}
-            >
-              {roleName}
-            </span>
-
-            {userRole !== "ADMIN" && (
-              <p
-                className={
-                  styles.departmentText
-                }
-              >
-                {
-                  profile.education
-                    ?.department
-                }
-              </p>
-            )}
+            <p className={styles.departmentText}>
+              {profile.education.department || "Department not provided"}
+            </p>
           </div>
 
-          <div
-            className={styles.sidebarDivider}
-          />
+          <div className={styles.sidebarDivider} />
 
-          {/* =================================================
-              ROLE BASED NAVIGATION
-          ================================================= */}
+          <nav className={styles.profileNavigation}>
+            <span className={styles.navHeading}>PROFILE MENU</span>
 
-          <nav
-            className={
-              styles.profileNavigation
-            }
-          >
             {navigation.map((item) => {
-
               const Icon = item.icon;
+              const active = activePage === item.id;
 
               return (
                 <button
-                  key={item.id}
                   type="button"
-                  className={`
-                    ${styles.navItem}
-                    ${
-                      safeActivePage ===
-                      item.id
-                        ? styles.navItemActive
-                        : ""
-                    }
-                  `}
-                  onClick={() => {
-
-                    /*
-                     * ADMIN ONLY HAS PERSONAL
-                     */
-                    if (
-                      userRole === "ADMIN" &&
-                      item.id !== "personal"
-                    ) {
-                      return;
-                    }
-
-                    setActivePage(item.id);
-
-                    setEditing(false);
-                  }}
+                  key={item.id}
+                  className={`${styles.navItem} ${
+                    active ? styles.navItemActive : ""
+                  }`}
+                  onClick={() => handleNavigation(item.id)}
                 >
-                  <Icon
-                    size={19}
-                    strokeWidth={1.8}
-                  />
+                  <Icon size={18} strokeWidth={1.9} />
+                  <span>{item.label}</span>
 
-                  <span>
-                    {item.label}
-                  </span>
+                  {active && (
+                    <ChevronRight size={16} className={styles.navArrow} />
+                  )}
                 </button>
               );
             })}
           </nav>
-
-          <div
-            className={
-              styles.sidebarBottom
-            }
-          >
-            <div
-              className={
-                styles.memberSince
-              }
-            >
-              <span>
-                Profile Portal
-              </span>
-
-              <strong>
-                VEC CONNECT
-              </strong>
-            </div>
-          </div>
-
         </aside>
 
-        {/* =====================================================
-            RIGHT CONTENT
-        ===================================================== */}
-
-        <main
-          className={styles.mainContent}
-        >
-
-          <header
-            className={styles.pageHeader}
-          >
-
-            <div>
-
-              <span
-                className={
-                  styles.pageEyebrow
-                }
-              >
+        <main className={styles.mainContent}>
+          <header className={styles.pageHeader}>
+            <div className={styles.headerInfo}>
+              <span className={styles.pageEyebrow}>
                 {roleName} Profile
               </span>
 
-              <h1>
-                {
-                  navigation.find(
-                    (item) =>
-                      item.id ===
-                      safeActivePage
-                  )?.label
-                }
-              </h1>
-
-              <p>
-                Manage and update your
-                profile information.
-              </p>
-
+              <h1>{activeNavigation?.label}</h1>
+              <p>View and manage your profile information.</p>
             </div>
 
-            {/* POSTS SHOULD NOT HAVE EDIT PROFILE */}
-            {safeActivePage !==
-              "posts" && (
-
-              <div
-                className={
-                  styles.headerActions
-                }
-              >
-
+            {canEdit && (
+              <div className={styles.headerActions}>
                 {!editing ? (
-
                   <button
                     type="button"
-                    className={
-                      styles.editButton
-                    }
-                    onClick={
-                      handleEdit
-                    }
+                    className={styles.editButton}
+                    onClick={handleEdit}
                   >
-                    <Pencil
-                      size={17}
-                    />
-
-                    Edit Profile
+                    <Pencil size={16} />
+                    Edit Details
                   </button>
-
                 ) : (
-
                   <>
                     <button
                       type="button"
-                      className={
-                        styles.cancelButton
-                      }
-                      onClick={
-                        handleCancel
-                      }
+                      className={styles.cancelButton}
+                      onClick={handleCancel}
+                      disabled={saving}
                     >
-                      <X size={17} />
-
+                      <X size={16} />
                       Cancel
                     </button>
 
                     <button
                       type="button"
-                      className={
-                        styles.saveButton
-                      }
-                      onClick={
-                        handleSave
-                      }
+                      className={styles.saveButton}
+                      onClick={handleSave}
+                      disabled={saving}
                     >
-                      <Save
-                        size={17}
-                      />
-
-                      Save Changes
+                      <Save size={16} />
+                      {saving ? "Saving..." : "Save Changes"}
                     </button>
                   </>
-
                 )}
-
               </div>
             )}
-
           </header>
 
-          <div
-            className={
-              styles.contentDivider
-            }
-          />
+          <div className={styles.contentDivider} />
 
-          {/* =====================================================
-              ADMIN / STUDENT / ALUMNI PERSONAL DETAILS
-          ===================================================== */}
-
-          {safeActivePage ===
-            "personal" && (
-
-            <section
-              className={
-                styles.sectionContent
-              }
+          {errorMessage && (
+            <div
+              role="alert"
+              style={{
+                padding: "12px 16px",
+                margin: "16px 24px 0",
+                borderRadius: "8px",
+                background: "#fee2e2",
+                color: "#991b1b",
+                fontSize: "14px",
+              }}
             >
-
-              <SectionHeading
-                title={
-                  userRole ===
-                  "ADMIN"
-                    ? "Profile Details"
-                    : "Personal Details"
-                }
-                description={
-                  userRole ===
-                  "ADMIN"
-                    ? "Your administrator account information."
-                    : "Your basic personal information."
-                }
-              />
-
-              <div
-                className={
-                  styles.fieldGrid
-                }
-              >
-
-                <EditableField
-                  label="Full Name"
-                  required
-                  value={
-                    formData.personal
-                      ?.fullName
-                  }
-                  editing={editing}
-                  icon={
-                    <UserRound
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "personal",
-                      "fullName",
-                      value
-                    )
-                  }
-                />
-
-                {/* ADMIN DOES NOT GET DOB */}
-                {userRole !==
-                  "ADMIN" && (
-                  <>
-                    <EditableField
-                      label="Date of Birth"
-                      value={
-                        formData
-                          .personal
-                          ?.dateOfBirth
-                      }
-                      editing={
-                        editing
-                      }
-                      icon={
-                        <CalendarDays
-                          size={17}
-                        />
-                      }
-                      onChange={(
-                        value
-                      ) =>
-                        handleChange(
-                          "personal",
-                          "dateOfBirth",
-                          value
-                        )
-                      }
-                    />
-
-                    <EditableField
-                      label="Gender"
-                      value={
-                        formData
-                          .personal
-                          ?.gender
-                      }
-                      editing={
-                        editing
-                      }
-                      icon={
-                        <VenusAndMars
-                          size={17}
-                        />
-                      }
-                      onChange={(
-                        value
-                      ) =>
-                        handleChange(
-                          "personal",
-                          "gender",
-                          value
-                        )
-                      }
-                    />
-                  </>
-                )}
-
-                <EditableField
-                  label="Mobile Number"
-                  required
-                  value={
-                    formData.personal
-                      ?.mobile
-                  }
-                  editing={editing}
-                  icon={
-                    <Phone
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "personal",
-                      "mobile",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Email Address"
-                  value={
-                    formData.personal
-                      ?.email
-                  }
-                  editing={editing}
-                  icon={
-                    <Mail
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "personal",
-                      "email",
-                      value
-                    )
-                  }
-                />
-
-                {/* ADMIN DEPARTMENT */}
-                {userRole ===
-                  "ADMIN" && (
-                  <EditableField
-                    label="Department"
-                    value={
-                      formData
-                        .personal
-                        ?.department
-                    }
-                    editing={
-                      editing
-                    }
-                    icon={
-                      <Building2
-                        size={17}
-                      />
-                    }
-                    onChange={(
-                      value
-                    ) =>
-                      handleChange(
-                        "personal",
-                        "department",
-                        value
-                      )
-                    }
-                  />
-                )}
-
-              </div>
-
-              {userRole !==
-                "ADMIN" && (
-                <div
-                  className={
-                    styles.profileNote
-                  }
-                >
-                  <CheckCircle2
-                    size={18}
-                  />
-
-                  <div>
-                    <strong>
-                      Keep your profile
-                      updated
-                    </strong>
-
-                    <p>
-                      Updated profile
-                      information helps
-                      members of the VEC
-                      community identify
-                      and connect with you.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-            </section>
+              {errorMessage}
+            </div>
           )}
 
-          {/* =====================================================
-              EDUCATION
-              ONLY STUDENT + ALUMNI
-          ===================================================== */}
-
-          {safeActivePage ===
-            "education" &&
-            userRole !== "ADMIN" && (
-
-            <section
-              className={
-                styles.sectionContent
-              }
+          {successMessage && (
+            <div
+              role="status"
+              style={{
+                padding: "12px 16px",
+                margin: "16px 24px 0",
+                borderRadius: "8px",
+                background: "#dcfce7",
+                color: "#166534",
+                fontSize: "14px",
+              }}
             >
-
-              <SectionHeading
-                title="Education Details"
-                description="Your academic and college information."
-              />
-
-              <div
-                className={
-                  styles.fieldGrid
-                }
-              >
-
-                <EditableField
-                  label="Register Number"
-                  required
-                  value={
-                    formData.education
-                      ?.registerNumber
-                  }
-                  editing={editing}
-                  icon={
-                    <Hash
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "education",
-                      "registerNumber",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Programme"
-                  required
-                  value={
-                    formData.education
-                      ?.programme
-                  }
-                  editing={editing}
-                  icon={
-                    <GraduationCap
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "education",
-                      "programme",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Department"
-                  required
-                  value={
-                    formData.education
-                      ?.department
-                  }
-                  editing={editing}
-                  icon={
-                    <Building2
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "education",
-                      "department",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Batch"
-                  required
-                  value={
-                    formData.education
-                      ?.batch
-                  }
-                  editing={editing}
-                  icon={
-                    <CalendarDays
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "education",
-                      "batch",
-                      value
-                    )
-                  }
-                />
-
-              </div>
-
-            </section>
+              {successMessage}
+            </div>
           )}
 
-          {/* =====================================================
-              ADDRESS
-              ONLY STUDENT + ALUMNI
-          ===================================================== */}
-
-          {safeActivePage ===
-            "address" &&
-            userRole !== "ADMIN" && (
-
-            <section
-              className={
-                styles.sectionContent
-              }
-            >
-
-              <SectionHeading
-                title="Address Details"
-                description="Your residential address information."
-              />
-
-              <div
-                className={
-                  styles.fieldGrid
-                }
-              >
-
-                <EditableField
-                  label="Address"
-                  value={
-                    formData.address
-                      ?.address
-                  }
-                  editing={editing}
-                  fullWidth
-                  icon={
-                    <MapPin
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "address",
-                      "address",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="City"
-                  value={
-                    formData.address
-                      ?.city
-                  }
-                  editing={editing}
-                  icon={
-                    <MapPin
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "address",
-                      "city",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="State"
-                  value={
-                    formData.address
-                      ?.state
-                  }
-                  editing={editing}
-                  icon={
-                    <MapPin
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "address",
-                      "state",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Country"
-                  value={
-                    formData.address
-                      ?.country
-                  }
-                  editing={editing}
-                  icon={
-                    <MapPin
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "address",
-                      "country",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Pincode"
-                  value={
-                    formData.address
-                      ?.pincode
-                  }
-                  editing={editing}
-                  icon={
-                    <Hash
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "address",
-                      "pincode",
-                      value
-                    )
-                  }
-                />
-
-              </div>
-
-            </section>
-          )}
-
-          {/* =====================================================
-              CURRENT STATUS
-              ONLY STUDENT + ALUMNI
-          ===================================================== */}
-
-          {safeActivePage ===
-            "status" &&
-            userRole !== "ADMIN" && (
-
-            <section
-              className={
-                styles.sectionContent
-              }
-            >
-
-              <SectionHeading
-                title="Current Status"
-                description="Your current academic or professional status."
-              />
-
-              <div
-                className={
-                  styles.fieldGrid
-                }
-              >
-
-                <EditableField
-                  label="Current Status"
-                  required
-                  value={
-                    formData.status
-                      ?.currentStatus
-                  }
-                  editing={editing}
-                  icon={
-                    <BriefcaseBusiness
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "status",
-                      "currentStatus",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Company / Organization"
-                  value={
-                    formData.status
-                      ?.organization
-                  }
-                  editing={editing}
-                  icon={
-                    <Building2
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "status",
-                      "organization",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Job Title / Designation"
-                  value={
-                    formData.status
-                      ?.designation
-                  }
-                  editing={editing}
-                  icon={
-                    <BriefcaseBusiness
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "status",
-                      "designation",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Industry"
-                  value={
-                    formData.status
-                      ?.industry
-                  }
-                  editing={editing}
-                  icon={
-                    <Building2
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "status",
-                      "industry",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Work Location"
-                  value={
-                    formData.status
-                      ?.workLocation
-                  }
-                  editing={editing}
-                  icon={
-                    <MapPin
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "status",
-                      "workLocation",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="Official Email"
-                  value={
-                    formData.status
-                      ?.officialEmail
-                  }
-                  editing={editing}
-                  icon={
-                    <Mail
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "status",
-                      "officialEmail",
-                      value
-                    )
-                  }
-                />
-
-                <EditableField
-                  label="LinkedIn URL"
-                  value={
-                    formData.status
-                      ?.linkedin
-                  }
-                  editing={editing}
-                  fullWidth
-                  icon={
-                    <LinkIcon
-                      size={17}
-                    />
-                  }
-                  onChange={(value) =>
-                    handleChange(
-                      "status",
-                      "linkedin",
-                      value
-                    )
-                  }
-                />
-
-              </div>
-
-            </section>
-          )}
-
-          {/* =====================================================
-              YOUR POSTS
-              ONLY STUDENT + ALUMNI
-          ===================================================== */}
-
-          {safeActivePage ===
-            "posts" &&
-            userRole !== "ADMIN" && (
-
-            <section
-              className={
-                styles.sectionContent
-              }
-            >
-
-              <SectionHeading
-                title="Your Posts"
-                description="Posts and opportunities shared by you."
-              />
-
-              <div
-                className={
-                  styles.postsList
-                }
-              >
-
-                {profile.posts?.length >
-                0 ? (
-                  profile.posts.map(
-                    (post) => (
-                      <article
-                        className={
-                          styles.postItem
-                        }
-                        key={post.id}
-                      >
-
-                        <div
-                          className={
-                            styles.postTop
-                          }
-                        >
-
-                          <div>
-
-                            <span
-                              className={
-                                styles.postLabel
-                              }
-                            >
-                              POST
-                            </span>
-
-                            <h3>
-                              {
-                                post.title
-                              }
-                            </h3>
-
-                          </div>
-
-                          <span
-                            className={
-                              styles.postDate
-                            }
-                          >
-                            {
-                              post.date
-                            }
-                          </span>
-
-                        </div>
-
-                        <p>
-                          {
-                            post.description
-                          }
-                        </p>
-
-                        <button
-                          type="button"
-                          className={
-                            styles.viewPostButton
-                          }
-                        >
-                          View Post
-                        </button>
-
-                      </article>
-                    )
-                  )
-                ) : (
-
-                  <div
-                    className={
-                      styles.emptyPosts
-                    }
-                  >
-                    <FileText
-                      size={28}
-                    />
-
-                    <h3>
-                      No posts yet
-                    </h3>
-
-                    <p>
-                      Posts shared by you
-                      will appear here.
-                    </p>
-                  </div>
-
-                )}
-
-              </div>
-
-            </section>
-          )}
-
+          <div className={styles.contentArea}>
+            {activePage === "personal" && renderPersonalDetails()}
+            {activePage === "education" && !isAdmin && renderEducationDetails()}
+            {activePage === "address" && !isAdmin && renderAddressDetails()}
+            {activePage === "status" && !isAdmin && renderCurrentStatus()}
+            {activePage === "posts" && userRole === "ALUMNI" && renderPosts()}
+          </div>
         </main>
       </div>
-    </div>
-  );
-};
-
-/* =========================================================
-   SECTION HEADING
-========================================================= */
-
-const SectionHeading = ({
-  title,
-  description,
-}) => {
-  return (
-    <div
-      className={
-        styles.sectionHeading
-      }
-    >
-      <h2>{title}</h2>
-
-      <p>{description}</p>
-    </div>
-  );
-};
-
-/* =========================================================
-   EDITABLE FIELD
-========================================================= */
-
-const EditableField = ({
-  label,
-  value,
-  editing,
-  required,
-  icon,
-  onChange,
-  fullWidth = false,
-}) => {
-  return (
-    <div
-      className={`
-        ${styles.field}
-        ${
-          fullWidth
-            ? styles.fullWidth
-            : ""
-        }
-      `}
-    >
-
-      <label>
-        {label}
-
-        {required && (
-          <span
-            className={
-              styles.required
-            }
-          >
-            *
-          </span>
-        )}
-      </label>
-
-      {editing ? (
-
-        <div
-          className={
-            styles.inputWrapper
-          }
-        >
-
-          <span
-            className={
-              styles.inputIcon
-            }
-          >
-            {icon}
-          </span>
-
-          <input
-            type="text"
-            value={value || ""}
-            onChange={(event) =>
-              onChange(
-                event.target.value
-              )
-            }
-            placeholder={`Enter ${label.toLowerCase()}`}
-          />
-
-        </div>
-
-      ) : (
-
-        <div
-          className={
-            styles.valueWrapper
-          }
-        >
-
-          <span
-            className={
-              styles.valueIcon
-            }
-          >
-            {icon}
-          </span>
-
-          <span
-            className={
-              value
-                ? styles.value
-                : styles.emptyValue
-            }
-          >
-            {value ||
-              "Not provided"}
-          </span>
-
-        </div>
-
-      )}
-
     </div>
   );
 };
