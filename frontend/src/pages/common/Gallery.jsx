@@ -398,7 +398,6 @@ const Gallery = () => {
         if (!isAdmin || !isEditMode) return;
 
         if (!newGalleryImages.length) {
-            alert("Please select at least one image.");
             return;
         }
 

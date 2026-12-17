@@ -1,11 +1,13 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { useNavigate } from "react-router-dom";
 // import * as pdfjsLib from "pdfjs-dist";
 // import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import heroBg from "../../assets/jobpostheroimg.jpg"
 import styles from "./post.module.css";
 
 import api from "../../api/api";
+import { getUser, getRole } from "../../api/session";
 
 // pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -414,6 +416,17 @@ const initials = (name = "") =>
     .map((w) => w[0])
     .join("")
     .toUpperCase();
+
+// Snap any uploaded image to the closest supported portal aspect ratio:
+// 16:9 (1.778), 3:2 (1.5), 1:1 (1.0), or 4:5 (0.8)
+function detectStandardRatioClass(width, height) {
+  if (!width || !height) return "heroRatio16x9";
+  const r = width / height;
+  if (r >= 1.63) return "heroRatio16x9";
+  if (r >= 1.25) return "heroRatio3x2";
+  if (r >= 0.9) return "heroRatio1x1";
+  return "heroRatio4x5";
+}
 
 function useOutsideClick(ref, handler) {
   useEffect(() => {
@@ -1504,12 +1517,17 @@ function JobCard({ job, conversations, onReport, showToast }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [portrait, setPortrait] = useState(false);
+  const [ratioClass, setRatioClass] = useState("heroRatio16x9");
 
   // Image carousel (shown when a post has 2+ images)
   const images = job.images || [];
   const [imgIndex, setImgIndex] = useState(0);
   const currentImage = images[imgIndex] || null;
   const hasMultiple = images.length > 1;
+  useEffect(() => {
+    setPortrait(false);
+    setRatioClass("heroRatio16x9");
+  }, [imgIndex]);
   const imgTouchX = useRef(null);
   const swipedRef = useRef(false); // true when the last touch was a swipe, not a tap
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -1668,18 +1686,8 @@ function JobCard({ job, conversations, onReport, showToast }) {
         <div
           className={cx(
             styles.heroBanner,
-            portrait && styles.heroBannerPortrait,
+            currentImage && styles[ratioClass],
           )}
-          style={
-            fullImage
-              ? {
-                  height: "auto",
-                  minHeight: 0,
-                  maxHeight: "none",
-                  aspectRatio: "auto",
-                }
-              : undefined
-          }
           onTouchStart={(e) => {
             imgTouchX.current = e.touches[0].clientX;
             swipedRef.current = false;
@@ -1695,51 +1703,30 @@ function JobCard({ job, conversations, onReport, showToast }) {
           }}
         >
           {currentImage ? (
-            <>
-              {portrait && (
-                <img
-                  src={currentImage}
-                  alt=""
-                  aria-hidden="true"
-                  className={styles.heroBackdrop}
-                />
+            <img
+              key={currentImage}
+              src={currentImage}
+              alt={`${job.company} workplace`}
+              loading="lazy"
+              onClick={() => {
+                if (swipedRef.current) {
+                  swipedRef.current = false;
+                  return;
+                }
+                setLightboxOpen(true);
+              }}
+              onLoad={(e) => {
+                const { naturalWidth, naturalHeight } = e.currentTarget;
+                setPortrait(naturalHeight > naturalWidth);
+                setRatioClass(
+                  detectStandardRatioClass(naturalWidth, naturalHeight),
+                );
+              }}
+              className={cx(
+                styles.heroImg,
+                portrait && styles.heroImgContain,
               )}
-              <img
-                key={currentImage}
-                src={currentImage}
-                alt={`${job.company} workplace`}
-                loading="lazy"
-                onClick={() => {
-                  if (swipedRef.current) {
-                    swipedRef.current = false;
-                    return;
-                  }
-                  setLightboxOpen(true);
-                }}
-                onLoad={(e) =>
-                  setPortrait(
-                    e.currentTarget.naturalHeight >
-                      e.currentTarget.naturalWidth,
-                  )
-                }
-                className={cx(
-                  styles.heroImg,
-                  portrait && styles.heroImgContain,
-                )}
-                style={
-                  fullImage
-                    ? {
-                        position: "static",
-                        display: "block",
-                        width: "100%",
-                        height: "auto",
-                        maxHeight: "none",
-                        objectFit: "contain",
-                      }
-                    : undefined
-                }
-              />
-            </>
+            />
           ) : (
             <div className={styles.heroGradientBg}>
               <div className={styles.heroGradientTextWrap}>
@@ -1777,33 +1764,22 @@ function JobCard({ job, conversations, onReport, showToast }) {
               </button>
             </>
           )}
+        </div>
+      )}
 
-          {currentImage && (
-            <div
-              className={styles.heroBottomBar}
-              style={
-                fullImage
-                  ? {
-                      position: "static",
-                      background: "#0f172a",
-                      padding: "12px 16px",
-                    }
-                  : undefined
-              }
-            >
-              <div>
-                <div className={styles.heroCompanyLabel}>{job.company}</div>
-                <h2 className={styles.heroRoleHeading}>{job.role}</h2>
-              </div>
-              {(job.directReferral || job.highVolumeReferrals) && (
-                <div className={styles.heroReferralPill}>
-                  <Icon
-                    name="verified_user"
-                    className={styles.heroReferralIcon}
-                  />
-                  {job.directReferral || "Velammal Exclusive Priority"}
-                </div>
-              )}
+      {!job.pdf && currentImage && (
+        <div className={styles.heroBottomBar}>
+          <div>
+            <div className={styles.heroCompanyLabel}>{job.company}</div>
+            <h2 className={styles.heroRoleHeading}>{job.role}</h2>
+          </div>
+          {(job.directReferral || job.highVolumeReferrals) && (
+            <div className={styles.heroReferralPill}>
+              <Icon
+                name="verified_user"
+                className={styles.heroReferralIcon}
+              />
+              {job.directReferral || "Velammal Exclusive Priority"}
             </div>
           )}
         </div>
@@ -2529,6 +2505,7 @@ function FilterSidebar({
 /*  Page                                                                      */
 /* -------------------------------------------------------------------------- */
 export default function AlumniJobFeed({ onReport, conversations = [] }) {
+  const navigate = useNavigate();
   const { jobs, loading, error, reload } = usePosts();
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("relevant");
@@ -2539,6 +2516,82 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const [draft, setDraft] = useState(EMPTY_FILTERS); // mobile, until Apply
 
   const { showToast, Toast } = useToast();
+
+  // Fetch real logged-in user profile for the left Profile Overview card
+  const sessionUser = getUser();
+  const currentRole = String(
+    getRole() ||
+      sessionUser?.role ||
+      sessionUser?.userRole ||
+      sessionUser?.user_role ||
+      ""
+  )
+    .trim()
+    .toUpperCase();
+  const basePath =
+    currentRole === "ADMIN"
+      ? "/admin"
+      : currentRole === "ALUMNI"
+        ? "/alumni"
+        : "/student";
+
+  const [profileData, setProfileData] = useState(sessionUser || null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await api.get("/general/profile");
+        const data = res?.data?.data || res?.data?.profile;
+        if (active && res?.data?.success && data) {
+          setProfileData(data);
+        }
+      } catch {
+        // Fallback gracefully to sessionUser if offline or unauthenticated
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const profileName =
+    profileData?.fullName ||
+    profileData?.displayName ||
+    profileData?.name ||
+    profileData?.username ||
+    "Member";
+  const profileAvatar = absUrl(
+    profileData?.profilePic ||
+      profileData?.profilePhoto ||
+      profileData?.avatar
+  );
+  const profileHeadline =
+    profileData?.designation && profileData?.company
+      ? `${profileData.designation} at ${profileData.company}`
+      : profileData?.designation ||
+        profileData?.jobTitle ||
+        (currentRole === "ADMIN"
+          ? "Administrator"
+          : currentRole === "ALUMNI"
+            ? "Alumni Member"
+            : "Student");
+  const profileDepartment = profileData?.department || "";
+  const profileBatch = profileData?.batch || "";
+  const profileCollege = profileData?.collegeName || "";
+  const profileLocation =
+    profileData?.workLocation ||
+    [profileData?.city, profileData?.state].filter(Boolean).join(", ");
+  const isVerified =
+    Boolean(profileData?.verified) || profileData?.status === "APPROVED";
+  const myId = String(profileData?.userId || profileData?.id || profileData?._id || "");
+  const myPostsCount = useMemo(
+    () =>
+      myId
+        ? jobs.filter((j) => String(j.alumni?.id || "") === myId).length
+        : 0,
+    [jobs, myId]
+  );
 
   const openFilters = () => {
     if (filtersOpen) {
@@ -2598,35 +2651,200 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
   return (
     <div className={styles.page}>
       <FontStyles />
-      {/* <TopHeader /> */}
       <main className={styles.main}>
-  <StatsBanner jobs={jobs} />
+        <div className={styles.container}>
+          <div className={styles.homeTwoCol}>
+            {/* LEFT COLUMN: Profile Overview Card */}
+            <aside className={styles.leftProfileCol}>
+              <div className={styles.profileOverviewCard}>
+                <div className={styles.profileOverviewBody}>
+                  <div
+                    className={styles.profileTopRow}
+                    onClick={() => navigate(`${basePath}/profile`)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        navigate(`${basePath}/profile`);
+                      }
+                    }}
+                  >
+                    <div className={styles.profileAvatarWrap}>
+                      {profileAvatar ? (
+                        <img
+                          src={profileAvatar}
+                          alt={profileName}
+                          className={styles.profileOverviewAvatar}
+                        />
+                      ) : (
+                        <div className={styles.profileOverviewFallback}>
+                          {initials(profileName)}
+                        </div>
+                      )}
+                      {isVerified && (
+                        <span
+                          className={styles.profileVerifiedDot}
+                          title="Verified Member"
+                        >
+                          <Icon name="verified" className={styles.icon12} />
+                        </span>
+                      )}
+                    </div>
 
-  <div className={styles.container}>
-    <div className={styles.contentGrid}>
-            {filtersOpen && (
-              <FilterSidebar
-                jobs={jobs}
-                value={isMobile ? draft : filters}
-                onChange={isMobile ? setDraft : setFilters}
-                onReset={resetPanel}
-                onClose={() => setFiltersOpen(false)}
-                onApply={applyFilters}
-                isMobile={isMobile}
-              />
-            )}
+                    <div className={styles.profileIdentity}>
+                      <h2 className={styles.profileOverviewName}>
+                        {profileName}
+                      </h2>
+                      {profileBatch && (
+                        <p className={styles.profileBatchText}>
+                          Batch {profileBatch}
+                        </p>
+                      )}
+                    </div>
+                  </div>
 
-            <div className={styles.mainCol}>
-              <div style={!filtersOpen ? NARROW_STYLE : undefined}>
-                <Controls
-                  search={search}
-                  setSearch={setSearch}
-                  sort={sort}
-                  setSort={setSort}
-                  onOpenFilters={openFilters}
-                  activeCount={countActive(filters)}
-                />
+                  <div className={styles.profileImportantDetails}>
+                    {profileHeadline && (
+                      <div className={styles.profileDetailRow}>
+                        <span>Role</span>
+                        <strong>{profileHeadline}</strong>
+                      </div>
+                    )}
+                    {profileDepartment && (
+                      <div className={styles.profileDetailRow}>
+                        <span>Department</span>
+                        <strong>{profileDepartment}</strong>
+                      </div>
+                    )}
+                    {profileData?.email && (
+                      <div className={styles.profileDetailRow}>
+                        <span>Email</span>
+                        <strong>{profileData.email}</strong>
+                      </div>
+                    )}
+                    {profileData?.mobileNumber && (
+                      <div className={styles.profileDetailRow}>
+                        <span>Phone</span>
+                        <strong>{profileData.mobileNumber}</strong>
+                      </div>
+                    )}
+                    {profileLocation && (
+                      <div className={styles.profileDetailRow}>
+                        <span>Location</span>
+                        <strong>{profileLocation}</strong>
+                      </div>
+                    )}
+                    {profileCollege && (
+                      <div className={styles.profileDetailRow}>
+                        <span>College</span>
+                        <strong>{profileCollege}</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={styles.profileStatsBox}>
+                    <div className={styles.profileStatRow}>
+                      <span>Portal Opportunities</span>
+                      <strong>{jobs.length}</strong>
+                    </div>
+                    {myPostsCount > 0 && (
+                      <div className={styles.profileStatRow}>
+                        <span>Your Posts</span>
+                        <strong>{myPostsCount}</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className={styles.viewProfileBtn}
+                    onClick={() => navigate(`${basePath}/profile`)}
+                  >
+                    View Profile
+                  </button>
+                </div>
               </div>
+
+              {filtersOpen && !isMobile && (
+                <div className={styles.leftFilterWrap}>
+                  <FilterSidebar
+                    jobs={jobs}
+                    value={filters}
+                    onChange={setFilters}
+                    onReset={resetPanel}
+                    onClose={() => setFiltersOpen(false)}
+                    onApply={applyFilters}
+                    isMobile={false}
+                  />
+                </div>
+              )}
+            </aside>
+
+            {/* RIGHT COLUMN: Start a Post + Controls + Posts Feed */}
+            <div className={styles.rightFeedCol}>
+              {currentRole === "ALUMNI" && (
+                <div className={styles.startPostCard}>
+                  <div className={styles.startPostTop}>
+                    {profileAvatar ? (
+                      <img
+                        src={profileAvatar}
+                        alt={profileName}
+                        className={styles.startPostAvatar}
+                      />
+                    ) : (
+                      <div className={styles.startPostAvatarFallback}>
+                        {initials(profileName)}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.startPostTrigger}
+                      onClick={() => navigate("/alumni/createpost")}
+                    >
+                      Start a post — share an opportunity or update...
+                    </button>
+                  </div>
+                  <div className={styles.startPostActions}>
+                    <button
+                      type="button"
+                      className={styles.startPostActionBtn}
+                      onClick={() => navigate("/alumni/createpost")}
+                    >
+                      <Icon name="fullscreen" className={styles.icon16} />
+                      <span>Photo / Media</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.startPostActionBtn}
+                      onClick={() => navigate("/alumni/createpost")}
+                    >
+                      <Icon name="workspace_premium" className={styles.icon16} />
+                      <span>Job Referral</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {filtersOpen && isMobile && (
+                <FilterSidebar
+                  jobs={jobs}
+                  value={draft}
+                  onChange={setDraft}
+                  onReset={resetPanel}
+                  onClose={() => setFiltersOpen(false)}
+                  onApply={applyFilters}
+                  isMobile={true}
+                />
+              )}
+
+              <Controls
+                search={search}
+                setSearch={setSearch}
+                sort={sort}
+                setSort={setSort}
+                onOpenFilters={openFilters}
+                activeCount={countActive(filters)}
+              />
 
               {loading ? (
                 <LoadingState />
@@ -2635,10 +2853,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
               ) : visibleJobs.length === 0 ? (
                 <EmptyState onReset={resetFilters} />
               ) : (
-                <div
-                  className={styles.jobList}
-                  style={!filtersOpen ? NARROW_STYLE : undefined}
-                >
+                <div className={styles.jobList}>
                   {visibleJobs.map((job) => (
                     <JobCard
                       key={job.id}

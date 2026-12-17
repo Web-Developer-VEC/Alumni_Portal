@@ -84,8 +84,68 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
-    max-width: 980px;
+    max-width: 780px;
     margin: 0 auto;
+}
+
+.admin-action-footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid #eee7da;
+}
+
+.admin-action-footer button {
+    flex: 1;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 18px;
+    border-radius: 10px;
+    font-family: "Poppins", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.admin-action-footer button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.spinner {
+    animation: spin 1s linear infinite;
+    color: #7a1f2b;
+    margin-bottom: 12px;
+}
+
+.spinner-inline {
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (max-width: 650px) {
+    .admin-action-footer {
+        flex-direction: column;
+    }
+
+    .admin-action-footer button {
+        width: 100%;
+    }
 }
 
 .approval-item {
