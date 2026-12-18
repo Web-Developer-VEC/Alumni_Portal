@@ -47,8 +47,19 @@ import styles from "./Messages.module.css";
 
 const QUICK_EMOJIS = [
     "👍", "❤️", "😂", "🎉", "👏", "🔥",
-    "🙏", "😊", "💯", "✨", "🤝", "🚀",
+    "🙏", "😍", "💯", "✨", "🤝", "🚀",
 ];
+
+const ANIMATED_EMOJIS = {
+    "👍": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f44d/lottie.json",
+    "❤️": "https://fonts.gstatic.com/s/e/notoemoji/latest/2764_fe0f/lottie.json",
+    "😂": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f602/lottie.json",
+    "🎉": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f389/lottie.json",
+    "👏": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f44f/lottie.json",
+    "🔥": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f525/lottie.json",
+    "🙏": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f64f/lottie.json",
+    "😍": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60d/lottie.json",
+};
 
 const DoubleForwardIcon = ({ size = 14 }) => (
     <svg
@@ -2040,6 +2051,18 @@ const Messages = () => {
                                             (msg.readBy || []).length > 1;
                                         const isDelivered =
                                             (msg.deliveredTo || []).length > 1;
+                                        const isAnimatedEmoji =
+                                            !msg.deletedAt &&
+                                            Boolean(
+                                                ANIMATED_EMOJIS[
+                                                    String(msg.content || "").trim()
+                                                ]
+                                            ) &&
+                                            (!msg.attachments ||
+                                                msg.attachments.length === 0) &&
+                                            !msg.sharedPost &&
+                                            !msg.sharedProfile &&
+                                            !msg.replyTo;
 
                                         return (
                                             <React.Fragment key={msg.id}>
@@ -2070,6 +2093,16 @@ const Messages = () => {
                                                                 ? styles.bubbleDeleted
                                                                 : ""
                                                         }`}
+                                                        style={
+                                                            isAnimatedEmoji
+                                                                ? {
+                                                                      background: "transparent",
+                                                                      border: "none",
+                                                                      boxShadow: "none",
+                                                                      padding: "2px 4px",
+                                                                  }
+                                                                : undefined
+                                                        }
                                                         onContextMenu={(e) => {
                                                             if (msg.deletedAt) return;
                                                             e.preventDefault();
@@ -2235,17 +2268,39 @@ const Messages = () => {
                                                                         )
                                                                     )}
 
-                                                                {msg.content && (
-                                                                    <p
-                                                                        className={
-                                                                            styles.msgText
-                                                                        }
-                                                                    >
-                                                                        {renderTextWithLinks(
+                                                                {msg.content &&
+                                                                    (ANIMATED_EMOJIS[
+                                                                        String(
                                                                             msg.content
-                                                                        )}
-                                                                    </p>
-                                                                )}
+                                                                        ).trim()
+                                                                    ] ? (
+                                                                        <dotlottie-wc
+                                                                            src={
+                                                                                ANIMATED_EMOJIS[
+                                                                                    String(
+                                                                                        msg.content
+                                                                                    ).trim()
+                                                                                ]
+                                                                            }
+                                                                            autoplay
+                                                                            loop
+                                                                            style={{
+                                                                                width: "64px",
+                                                                                height: "64px",
+                                                                                display: "block",
+                                                                            }}
+                                                                        />
+                                                                    ) : (
+                                                                        <p
+                                                                            className={
+                                                                                styles.msgText
+                                                                            }
+                                                                        >
+                                                                            {renderTextWithLinks(
+                                                                                msg.content
+                                                                            )}
+                                                                        </p>
+                                                                    ))}
 
                                                                 {msg.linkPreview && (
                                                                     <a
@@ -2492,6 +2547,11 @@ const Messages = () => {
                                                         <div
                                                             className={
                                                                 styles.msgMeta
+                                                            }
+                                                            style={
+                                                                isAnimatedEmoji
+                                                                    ? { color: "#6b7280" }
+                                                                    : undefined
                                                             }
                                                         >
                                                             {msg.editedAt && (
@@ -2911,22 +2971,47 @@ const Messages = () => {
 
                                     {showEmojiPicker && (
                                         <div className={styles.emojiPicker}>
-                                            {QUICK_EMOJIS.map((em) => (
-                                                <button
-                                                    key={em}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setDraft(
-                                                            (d) => d + em
-                                                        );
-                                                        setShowEmojiPicker(
-                                                            false
-                                                        );
-                                                    }}
-                                                >
-                                                    {em}
-                                                </button>
-                                            ))}
+                                            {QUICK_EMOJIS.map((em) => {
+                                                const animUrl = ANIMATED_EMOJIS[em];
+                                                return (
+                                                    <button
+                                                        key={em}
+                                                        type="button"
+                                                        title={
+                                                            animUrl
+                                                                ? `Send animated ${em}`
+                                                                : `Insert ${em}`
+                                                        }
+                                                        onClick={() => {
+                                                            if (animUrl && !draft.trim()) {
+                                                                handleSend({
+                                                                    messageType: "text",
+                                                                    content: em,
+                                                                });
+                                                            } else {
+                                                                setDraft((d) => d + em);
+                                                            }
+                                                            setShowEmojiPicker(false);
+                                                        }}
+                                                    >
+                                                        {animUrl ? (
+                                                            <dotlottie-wc
+                                                                src={animUrl}
+                                                                autoplay
+                                                                loop
+                                                                style={{
+                                                                    width: "30px",
+                                                                    height: "30px",
+                                                                    display: "block",
+                                                                    pointerEvents: "none",
+                                                                }}
+                                                            />
+                                                        ) : (
+                                                            em
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
                                     )}
 
