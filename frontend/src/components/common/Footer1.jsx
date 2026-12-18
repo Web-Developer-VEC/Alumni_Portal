@@ -1,5 +1,5 @@
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Home,
@@ -16,6 +16,19 @@ import styles from "./Footer1.module.css";
 const BottomNav = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [hideForChat, setHideForChat] = useState(false);
+
+  useEffect(() => {
+    const onToggle = (event) => setHideForChat(Boolean(event?.detail));
+    window.addEventListener("mobile-chat-toggle", onToggle);
+    return () => window.removeEventListener("mobile-chat-toggle", onToggle);
+  }, []);
+
+  useEffect(() => {
+    if (!location.pathname.includes("/messages")) {
+      setHideForChat(false);
+    }
+  }, [location.pathname]);
 
   const getUser = () => {
     try {
@@ -87,7 +100,7 @@ const BottomNav = () => {
             { id: "home", label: "Home", icon: Home, path: "/admin" },
             { id: "members", label: "Members", icon: UsersRound, path: "/admin/members" }
           ],
-          center:[{ id: "events", label: "Events", icon: Calendar, path: "/admin/events" }],
+          center: [{ id: "events", label: "Events", icon: Calendar, path: "/admin/events" }],
           right: [
             { id: "gallery", label: "Gallery", icon: Image, path: "/admin/gallery" },
             { id: "notifications", label: "Notifications", icon: Bell, path: "/admin/notifications" }
@@ -157,13 +170,13 @@ const BottomNav = () => {
   );
 
   const isAdmin = role === "ADMIN";
+  if (hideForChat) return null;
 
   return (
     <footer className={styles.footer}>
       <div
-        className={`${styles.navigation} ${hasCenter ? styles.hasCenter : ""} ${
-          isAdmin ? styles.adminNav : ""
-        }`}
+        className={`${styles.navigation} ${hasCenter ? styles.hasCenter : ""} ${isAdmin ? styles.adminNav : ""
+          }`}
       >
         <div className={`${styles.navGroup} ${styles.left}`}>
           {navigation.left.map(renderNavItem)}
@@ -177,9 +190,8 @@ const BottomNav = () => {
           <div className={styles.centerAction}>
             <button
               type="button"
-              className={`${styles.plusButton} ${
-                isActive(navigation.center.path) ? styles.plusActive : ""
-              }`}
+              className={`${styles.plusButton} ${isActive(navigation.center.path) ? styles.plusActive : ""
+                }`}
               onClick={() => handleNavigation(navigation.center.path)}
               aria-label={navigation.center.label}
             >

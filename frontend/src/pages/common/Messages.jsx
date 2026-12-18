@@ -655,7 +655,19 @@ const Messages = () => {
     const [convSearch, setConvSearch] = useState("");
 
     const [activeConvId, setActiveConvId] = useState(null);
-    const [showInfo, setShowInfo] = useState(true);
+    useEffect(() => {
+        const isOpen = Boolean(activeConvId);
+        if (isOpen && typeof window !== "undefined" && window.innerWidth <= 900) {
+            setShowInfo(false);
+        }
+        window.dispatchEvent(new CustomEvent("mobile-chat-toggle", { detail: isOpen }));
+        return () => {
+            window.dispatchEvent(new CustomEvent("mobile-chat-toggle", { detail: false }));
+        };
+    }, [activeConvId]);
+    const [showInfo, setShowInfo] = useState(() =>
+        typeof window !== "undefined" ? window.innerWidth > 900 : true
+    );
     const [infoTab, setInfoTab] = useState("media");
     const [showChatSearch, setShowChatSearch] = useState(false);
     const [chatSearchQuery, setChatSearchQuery] = useState("");
@@ -676,6 +688,28 @@ const Messages = () => {
     const [forwardMsg, setForwardMsg] = useState(null);
     const [lightboxUrl, setLightboxUrl] = useState(null);
     const [msgContextMenu, setMsgContextMenu] = useState(null);
+    const [deleteConfirmMsg, setDeleteConfirmMsg] = useState(null);
+
+    const [deletedForMeIds, setDeletedForMeIds] = useState(() => {
+        try {
+            const raw = localStorage.getItem(`deleted_for_me_${myId}`);
+            return raw ? JSON.parse(raw) : [];
+        } catch {
+            return [];
+        }
+    });
+
+    const handleDeleteForMe = (msg) => {
+        setDeletedForMeIds((prev) => {
+            if (prev.includes(msg.id)) return prev;
+            const next = [...prev, msg.id];
+            try {
+                localStorage.setItem(`deleted_for_me_${myId}`, JSON.stringify(next));
+            } catch {}
+            return next;
+        });
+        toast.success("Message deleted for you");
+    };
 
     useEffect(() => {
         if (!msgContextMenu) return;
@@ -732,7 +766,9 @@ const Messages = () => {
     }, [conversations, convFilter, convSearch, currentRole]);
 
     const activeMessages = useMemo(() => {
-        const list = messagesByConv[activeConvId] || [];
+        const list = (messagesByConv[activeConvId] || []).filter(
+            (m) => !deletedForMeIds.includes(m.id)
+        );
         const q = chatSearchQuery.trim().toLowerCase();
         if (!showChatSearch || !q) return list;
         return list.filter(
@@ -740,7 +776,7 @@ const Messages = () => {
                 !m.deletedAt &&
                 String(m.content || "").toLowerCase().includes(q)
         );
-    }, [messagesByConv, activeConvId, showChatSearch, chatSearchQuery]);
+    }, [messagesByConv, activeConvId, showChatSearch, chatSearchQuery, deletedForMeIds]);
 
     useEffect(() => {
         endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -820,7 +856,10 @@ const Messages = () => {
                     }
                 } else {
                     setConversations(mappedConvs);
-                    if (mappedConvs.length > 0) {
+                    if (
+                        mappedConvs.length > 0 &&
+                        (typeof window === "undefined" || window.innerWidth > 900)
+                    ) {
                         setActiveConvId((prev) => prev || mappedConvs[0].id);
                     }
                 }
@@ -2685,9 +2724,10 @@ const Messages = () => {
                                                                         }
                                                                         title="Delete"
                                                                         onClick={() =>
-                                                                            handleDeleteMsg(
-                                                                                msg
-                                                                            )
+                                                                            setDeleteConfirmMsg({
+                                                                                msg,
+                                                                                isOwn,
+                                                                            })
                                                                         }
                                                                     >
                                                                         <Trash2
@@ -2697,6 +2737,21 @@ const Messages = () => {
                                                                         />
                                                                     </button>
                                                                 </>
+                                                            )}
+                                                            {!isOwn && (
+                                                                <button
+                                                                    type="button"
+                                                                    className={styles.msgActionBtn}
+                                                                    title="Delete"
+                                                                    onClick={() =>
+                                                                        setDeleteConfirmMsg({
+                                                                            msg,
+                                                                            isOwn: false,
+                                                                        })
+                                                                    }
+                                                                >
+                                                                    <Trash2 size={13} />
+                                                                </button>
                                                             )}
                                                         </div>
                                                     )}
@@ -3394,31 +3449,111 @@ const Messages = () => {
                         </button>
                     )}
 
-                    {msgContextMenu.isOwn && (
-                        <button
-                            type="button"
-                            style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "8px",
-                                padding: "8px 10px",
-                                border: "none",
-                                background: "transparent",
-                                borderRadius: "8px",
-                                cursor: "pointer",
-                                fontSize: "13px",
-                                color: "#dc2626",
-                                textAlign: "left",
-                            }}
-                            onClick={() => {
-                                handleDeleteMsg(msgContextMenu.msg);
-                                setMsgContextMenu(null);
-                            }}
-                        >
-                            <Trash2 size={14} />
-                            <span>Delete</span>
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "8px",
+                            padding: "8px 10px",
+                            border: "none",
+                            background: "transparent",
+                            borderRadius: "8px",
+                            cursor: "pointer",
+                            fontSize: "13px",
+                            color: "#dc2626",
+                            textAlign: "left",
+                        }}
+                        onClick={() => {
+                            setDeleteConfirmMsg({
+                                msg: msgContextMenu.msg,
+                                isOwn: msgContextMenu.isOwn,
+                            });
+                            setMsgContextMenu(null);
+                        }}
+                    >
+                        <Trash2 size={14} />
+                        <span>Delete</span>
+                    </button>
+                </div>
+            )}
+
+            {/* ================= DELETE MESSAGE MODAL ================= */}
+            {deleteConfirmMsg && (
+                <div
+                    className={styles.modalOverlay}
+                    onClick={() => setDeleteConfirmMsg(null)}
+                >
+                    <div
+                        className={styles.modalCard}
+                        style={{ maxWidth: "360px", padding: "20px" }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <h3 style={{ margin: "0 0 8px", fontSize: "16px", color: "#1f2937" }}>
+                            Delete message?
+                        </h3>
+                        <p style={{ margin: "0 0 18px", fontSize: "13px", color: "#6b7280" }}>
+                            Choose how you want to delete this message.
+                        </p>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                            {deleteConfirmMsg.isOwn && (
+                                <button
+                                    type="button"
+                                    style={{
+                                        padding: "10px 14px",
+                                        borderRadius: "8px",
+                                        border: "none",
+                                        background: "#dc2626",
+                                        color: "#ffffff",
+                                        fontWeight: 600,
+                                        fontSize: "13px",
+                                        cursor: "pointer",
+                                    }}
+                                    onClick={() => {
+                                        handleDeleteMsg(deleteConfirmMsg.msg);
+                                        setDeleteConfirmMsg(null);
+                                    }}
+                                >
+                                    Delete for everyone
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                style={{
+                                    padding: "10px 14px",
+                                    borderRadius: "8px",
+                                    border: "1px solid #d1d5db",
+                                    background: "#ffffff",
+                                    color: "#1f2937",
+                                    fontWeight: 600,
+                                    fontSize: "13px",
+                                    cursor: "pointer",
+                                }}
+                                onClick={() => {
+                                    handleDeleteForMe(deleteConfirmMsg.msg);
+                                    setDeleteConfirmMsg(null);
+                                }}
+                            >
+                                Delete for me
+                            </button>
+                            <button
+                                type="button"
+                                style={{
+                                    padding: "9px 14px",
+                                    borderRadius: "8px",
+                                    border: "none",
+                                    background: "#f3f4f6",
+                                    color: "#4b5563",
+                                    fontWeight: 500,
+                                    fontSize: "13px",
+                                    cursor: "pointer",
+                                }}
+                                onClick={() => setDeleteConfirmMsg(null)}
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
 
