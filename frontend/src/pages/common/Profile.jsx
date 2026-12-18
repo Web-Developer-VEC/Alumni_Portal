@@ -1,6 +1,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { toast } from "react-toastify";
 
 import {
   UserRound,
@@ -34,6 +35,7 @@ import { getAlumniMemberById, getAlumniMembers } from "../../api/alumni";
 import {
   FontStyles,
   JobCard,
+  mapPostToJob,
   usePosts,
   useToast,
   absUrl,
@@ -338,6 +340,11 @@ const OwnProfileView = () => {
 
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [profile.personal.profileImage]);
 
   const isAdmin = userRole === "ADMIN";
 
@@ -842,6 +849,21 @@ const OwnProfileView = () => {
      POSTS
   ========================================================= */
 
+  const handleDeleteOwnPost = async (postId) => {
+    if (!postId) return;
+    if (!window.confirm("Are you sure you want to delete this post?")) return;
+    try {
+      await api.delete(`/general/posts/${postId}`);
+      setProfile((prev) => ({
+        ...prev,
+        posts: (prev.posts || []).filter((p) => (p.id || p._id) !== postId),
+      }));
+      toast.success("Post deleted.");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete post.");
+    }
+  };
+
   const renderPosts = () => (
     <section className={styles.sectionContent}>
       <SectionHeading
@@ -861,36 +883,19 @@ const OwnProfileView = () => {
       </div>
 
       {profile.posts?.length ? (
-        <div className={styles.postsList}>
-          {profile.posts.map((post, index) => (
-            <article
-              className={styles.postCard}
-              key={post.id || post._id || index}
-            >
-              <div className={styles.postTop}>
-                <div className={styles.postCategory}>
-                  <FileText size={13} />
-                  ALUMNI POST
-                </div>
-
-                <span className={styles.postDate}>
-                  <Clock size={14} />
-                  {post.date || post.createdAt || ""}
-                </span>
-              </div>
-
-              <h3>{post.title}</h3>
-              <p>{post.description}</p>
-
-              <div className={styles.postFooter}>
-                <span>Shared by {displayName}</span>
-                <button type="button" className={styles.viewPostButton}>
-                  View Post
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </article>
-          ))}
+        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+          {profile.posts.map((post, index) => {
+            const postId = post.id || post._id;
+            return (
+              <JobCard
+                key={postId || index}
+                job={mapPostToJob(post)}
+                conversations={[]}
+                onDeletePost={() => handleDeleteOwnPost(postId)}
+                showToast={(msg) => toast.info(msg)}
+              />
+            );
+          })}
         </div>
       ) : (
         <div className={styles.emptyPosts}>
@@ -903,59 +908,35 @@ const OwnProfileView = () => {
   );
 
   const renderSavedPosts = () => {
-    const feedBase =
-      userRole === "ADMIN"
-        ? "/admin"
-        : userRole === "ALUMNI"
-          ? "/alumni"
-          : "/student";
     const savedList = profile.savedPosts || [];
 
     return (
-      <section className={styles.card}>
-        <div className={styles.cardHeader}>
+      <section className={styles.sectionContent}>
+        <SectionHeading
+          title="Saved Posts"
+          description="Opportunities and posts you bookmarked from the feed."
+        />
+
+        <div className={styles.postsHeader}>
           <div>
-            <h2>Saved Posts</h2>
-            <p>Opportunities and posts you bookmarked from the feed.</p>
+            <Bookmark size={19} />
+            <span>Bookmarked Posts</span>
           </div>
+
+          <span className={styles.postCount}>
+            {savedList.length} Saved
+          </span>
         </div>
 
         {savedList.length > 0 ? (
-          <div className={styles.postsGrid}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
             {savedList.map((post, index) => (
-              <article key={post.id || index} className={styles.postCard}>
-                <div className={styles.postTop}>
-                  <div className={styles.postBadge}>
-                    <Bookmark size={13} />
-                    {post.type || "SAVED POST"}
-                  </div>
-
-                  <span className={styles.postDate}>
-                    <Clock size={14} />
-                    {post.createdAt
-                      ? new Date(post.createdAt).toLocaleDateString()
-                      : ""}
-                  </span>
-                </div>
-
-                <h3>{post.title || post.role || "Saved Opportunity"}</h3>
-                <p>{post.content || ""}</p>
-
-                <div className={styles.postFooter}>
-                  <span>
-                    {post.company ? `${post.company} • ` : ""}
-                    {post.authorName || "Alumni"}
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.viewPostButton}
-                    onClick={() => navigate(`${feedBase}#job-${post.id}`)}
-                  >
-                    View Post
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              </article>
+              <JobCard
+                key={post.id || post._id || index}
+                job={mapPostToJob(post)}
+                conversations={[]}
+                showToast={(msg) => toast.info(msg)}
+              />
             ))}
           </div>
         ) : (
@@ -1000,14 +981,12 @@ const OwnProfileView = () => {
         <aside className={styles.sidebar}>
           <div className={styles.profileIdentity}>
             <div className={styles.profileImageWrapper}>
-              {profile.personal.profileImage ? (
+              {profile.personal.profileImage && !imgError ? (
                 <img
                   src={profile.personal.profileImage}
                   alt={displayName}
                   className={styles.profileImage}
-                  onError={(event) => {
-                    event.currentTarget.style.display = "none";
-                  }}
+                  onError={() => setImgError(true)}
                 />
               ) : (
                 <div className={styles.profileInitials}>{initials}</div>
@@ -1055,53 +1034,55 @@ const OwnProfileView = () => {
         </aside>
 
         <main className={styles.mainContent}>
-          <header className={styles.pageHeader}>
-            <div className={styles.headerInfo}>
-              <span className={styles.pageEyebrow}>
-                {roleName} Profile
-              </span>
+          {activePage !== "saved" && (
+            <header className={styles.pageHeader}>
+              <div className={styles.headerInfo}>
+                <span className={styles.pageEyebrow}>
+                  {roleName} Profile
+                </span>
 
-              <h1>{activeNavigation?.label}</h1>
-              <p>View and manage your profile information.</p>
-            </div>
-
-            {canEdit && (
-              <div className={styles.headerActions}>
-                {!editing ? (
-                  <button
-                    type="button"
-                    className={styles.editButton}
-                    onClick={handleEdit}
-                  >
-                    <Pencil size={16} />
-                    Edit Details
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={styles.cancelButton}
-                      onClick={handleCancel}
-                      disabled={saving}
-                    >
-                      <X size={16} />
-                      Cancel
-                    </button>
-
-                    <button
-                      type="button"
-                      className={styles.saveButton}
-                      onClick={handleSave}
-                      disabled={saving}
-                    >
-                      <Save size={16} />
-                      {saving ? "Saving..." : "Save Changes"}
-                    </button>
-                  </>
-                )}
+                <h1>{activeNavigation?.label}</h1>
+                <p>View and manage your profile information.</p>
               </div>
-            )}
-          </header>
+
+              {canEdit && (
+                <div className={styles.headerActions}>
+                  {!editing ? (
+                    <button
+                      type="button"
+                      className={styles.editButton}
+                      onClick={handleEdit}
+                    >
+                      <Pencil size={16} />
+                      Edit Details
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={styles.cancelButton}
+                        onClick={handleCancel}
+                        disabled={saving}
+                      >
+                        <X size={16} />
+                        Cancel
+                      </button>
+
+                      <button
+                        type="button"
+                        className={styles.saveButton}
+                        onClick={handleSave}
+                        disabled={saving}
+                      >
+                        <Save size={16} />
+                        {saving ? "Saving..." : "Save Changes"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </header>
+          )}
 
           <div className={styles.contentDivider} />
 

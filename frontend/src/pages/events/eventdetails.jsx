@@ -743,15 +743,8 @@ export default function EventDetailsPage() {
                       ))}
                     </div>
 
-                    {/* Media counter & auto-scroll indicator pills */}
+                    {/* Media counter pill */}
                     <div className="ev-hero-controls-bar">
-                      <div
-                        className="ev-hero-autoscroll-pill"
-                        title="Media continuously auto-scrolls; click arrows or swipe to browse"
-                      >
-                        <span className="ev-autoscroll-live-dot" />
-                        <span>Auto-scrolling</span>
-                      </div>
                       <div className="ev-hero-counter">
                         {mediaList[heroIndex]?.type === "video" ? (
                           <Play size={11} />
