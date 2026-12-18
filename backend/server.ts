@@ -25,61 +25,15 @@ app.use(express.json());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// API REQUEST & RESPONSE LOGGER
+// Simple API HIT LOGGER
 app.use((req, res, next) => {
   const startTime = Date.now();
-  let responseBody: unknown = null;
-
-  // Capture JSON response
-  const originalJson = res.json;
-
-  res.json = function (body) {
-    responseBody = body;
-    return originalJson.call(this, body);
-  };
-
-  // Capture send response
-  const originalSend = res.send;
-
-  res.send = function (body) {
-    if (responseBody === null) {
-      responseBody = body;
-    }
-
-    return originalSend.call(this, body);
-  };
-
   res.on("finish", () => {
-    const hitData = {
-      timestamp: new Date().toISOString(),
-      ip: req.ip,
-      method: req.method,
-      endpoint: req.originalUrl,
-
-      request: {
-        headers: {
-          "content-type": req.get("content-type"),
-          "user-agent": req.get("user-agent")
-        },
-        params: req.params,
-        query: req.query,
-        body: req.body
-      },
-
-      response: {
-        statusCode: res.statusCode,
-        body: responseBody
-      },
-
-      responseTimeMs: Date.now() - startTime,
-      userAgent: req.get("User-Agent") || "unknown"
-    };
-
-    console.log("\n========== API HIT ==========");
-    console.log(JSON.stringify(hitData, null, 2));
-    console.log("=============================\n");
+    const ms = Date.now() - startTime;
+    console.log(
+      `API Hit: ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`
+    );
   });
-
   next();
 });
 

@@ -530,6 +530,9 @@ export const getConversations = async (
         return {
           ...obj,
           participants: enrichedParticipants,
+          isArchived: Array.isArray(obj.archivedBy)
+            ? obj.archivedBy.some((id: unknown) => String(id) === userId)
+            : false,
           unreadCount,
         };
       })
@@ -1074,6 +1077,65 @@ export const unblockConversation = async (
     });
   } catch (error) {
     console.error("unblockConversation Error:", error);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+export const toggleArchiveConversation = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const authUser = req.user as AuthenticatedUser | undefined;
+    const userId = authUser?.id;
+    const conversationId = String(req.params.conversationId || "");
+
+    if (!userId || !Types.ObjectId.isValid(userId)) {
+      res.status(401).json({ success: false, message: "Unauthorized" });
+      return;
+    }
+    if (!Types.ObjectId.isValid(conversationId)) {
+      res.status(400).json({ success: false, message: "Invalid conversationId" });
+      return;
+    }
+
+    const conversation = await Conversation.findById(conversationId);
+    if (!conversation) {
+      res.status(404).json({ success: false, message: "Conversation not found" });
+      return;
+    }
+
+    const isParticipant = conversation.participants.some(
+      (p) => p.toString() === userId
+    );
+    if (!isParticipant) {
+      res.status(403).json({ success: false, message: "Forbidden" });
+      return;
+    }
+
+    const currentArchived = (conversation.archivedBy || []).map((id) => id.toString());
+    const alreadyArchived = currentArchived.includes(userId);
+
+    if (alreadyArchived) {
+      conversation.archivedBy = (conversation.archivedBy || []).filter(
+        (id) => id.toString() !== userId
+      );
+    } else {
+      conversation.archivedBy = [
+        ...(conversation.archivedBy || []),
+        new Types.ObjectId(userId),
+      ];
+    }
+    await conversation.save();
+
+    res.status(200).json({
+      success: true,
+      conversationId: conversation._id.toString(),
+      isArchived: !alreadyArchived,
+      message: !alreadyArchived ? "Conversation archived." : "Conversation restored.",
+    });
+  } catch (error) {
+    console.error("toggleArchiveConversation Error:", error);
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 };

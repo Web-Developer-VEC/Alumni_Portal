@@ -88,13 +88,25 @@ export const googleLogin = async (
       role: user.role,
     };
 
-    const token = jwt.sign(
-      payload,
-      process.env.JWT_SECRET || "alumni_portal_jwt_secret",
-      {
-        expiresIn: "7d",
-      },
+    const jwtSecret = process.env.JWT_SECRET || "alumni_portal_jwt_secret";
+    const refreshSecret =
+      process.env.JWT_REFRESH_SECRET || `${jwtSecret}_refresh`;
+
+    const token = jwt.sign(payload, jwtSecret, {
+      expiresIn: "1h",
+    });
+    const refreshToken = jwt.sign(
+      { id: payload.id, role: payload.role, email: payload.email },
+      refreshSecret,
+      { expiresIn: "30d" },
     );
+
+    res.cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: false,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
 
     // Existing session
     req.session.token = token;
@@ -107,8 +119,10 @@ export const googleLogin = async (
       role: payload.role,
     };
 
-    // Successful login — redirect to /login?token=... so the frontend stores the JWT in sessionStorage
-    res.redirect(`${clientUrl}/login?token=${encodeURIComponent(token)}`);
+    // Successful login — redirect to /login?token=... so the frontend stores the JWT
+    res.redirect(
+      `${clientUrl}/login?token=${encodeURIComponent(token)}&refreshToken=${encodeURIComponent(refreshToken)}`,
+    );
   } catch (error) {
     console.error("Error in googleLogin:", error);
 

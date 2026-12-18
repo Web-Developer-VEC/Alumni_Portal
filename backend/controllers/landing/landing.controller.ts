@@ -44,8 +44,27 @@ export const getLandingPageData = async (_req: Request, res: Response): Promise<
       };
     });
 
-    // 2. Fetch Alumni Profiles from MongoDB
-    const alumniFromDb = await alumniprofile.find().sort({ createdAt: -1 }).limit(30).lean();
+    // 2. Fetch ONLY approved ALUMNI profiles from MongoDB (limited to 12 for showcase, 5 for hero)
+    const alumniUsers = await User.find({
+      role: "ALUMNI",
+      status: "APPROVED",
+      isActive: { $ne: false },
+    })
+      .select("email")
+      .lean();
+    const alumniEmailSet = new Set(
+      alumniUsers.map((u) => (u.email || "").toLowerCase().trim()).filter(Boolean)
+    );
+    const alumniEmails = Array.from(alumniEmailSet);
+
+    const alumniFromDb =
+      alumniEmails.length > 0
+        ? await alumniprofile
+            .find({ email: { $in: alumniEmails } })
+            .sort({ createdAt: -1 })
+            .limit(12)
+            .lean()
+        : [];
 
     const formattedAlumni = alumniFromDb.map((al: any, idx: number) => {
       const companyPart = al.company ? ` @ ${al.company}` : "";

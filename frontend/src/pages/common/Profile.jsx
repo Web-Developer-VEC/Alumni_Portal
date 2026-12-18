@@ -1,6 +1,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { toast } from "react-toastify";
 
 import {
   UserRound,
@@ -34,6 +35,7 @@ import { getAlumniMemberById, getAlumniMembers } from "../../api/alumni";
 import {
   FontStyles,
   JobCard,
+  mapPostToJob,
   usePosts,
   useToast,
   absUrl,
@@ -338,6 +340,11 @@ const OwnProfileView = () => {
 
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [profile.personal.profileImage]);
 
   const isAdmin = userRole === "ADMIN";
 
@@ -842,6 +849,21 @@ const OwnProfileView = () => {
      POSTS
   ========================================================= */
 
+  const handleDeleteOwnPost = async (postId) => {
+    if (!postId) return;
+    if (!window.confirm("Are you sure you want to delete this post?")) return;
+    try {
+      await api.delete(`/general/posts/${postId}`);
+      setProfile((prev) => ({
+        ...prev,
+        posts: (prev.posts || []).filter((p) => (p.id || p._id) !== postId),
+      }));
+      toast.success("Post deleted.");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete post.");
+    }
+  };
+
   const renderPosts = () => (
     <section className={styles.sectionContent}>
       <SectionHeading
@@ -861,36 +883,19 @@ const OwnProfileView = () => {
       </div>
 
       {profile.posts?.length ? (
-        <div className={styles.postsList}>
-          {profile.posts.map((post, index) => (
-            <article
-              className={styles.postCard}
-              key={post.id || post._id || index}
-            >
-              <div className={styles.postTop}>
-                <div className={styles.postCategory}>
-                  <FileText size={13} />
-                  ALUMNI POST
-                </div>
-
-                <span className={styles.postDate}>
-                  <Clock size={14} />
-                  {post.date || post.createdAt || ""}
-                </span>
-              </div>
-
-              <h3>{post.title}</h3>
-              <p>{post.description}</p>
-
-              <div className={styles.postFooter}>
-                <span>Shared by {displayName}</span>
-                <button type="button" className={styles.viewPostButton}>
-                  View Post
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </article>
-          ))}
+        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+          {profile.posts.map((post, index) => {
+            const postId = post.id || post._id;
+            return (
+              <JobCard
+                key={postId || index}
+                job={mapPostToJob(post)}
+                conversations={[]}
+                onDeletePost={() => handleDeleteOwnPost(postId)}
+                showToast={(msg) => toast.info(msg)}
+              />
+            );
+          })}
         </div>
       ) : (
         <div className={styles.emptyPosts}>
@@ -903,59 +908,35 @@ const OwnProfileView = () => {
   );
 
   const renderSavedPosts = () => {
-    const feedBase =
-      userRole === "ADMIN"
-        ? "/admin"
-        : userRole === "ALUMNI"
-          ? "/alumni"
-          : "/student";
     const savedList = profile.savedPosts || [];
 
     return (
-      <section className={styles.card}>
-        <div className={styles.cardHeader}>
+      <section className={styles.sectionContent}>
+        <SectionHeading
+          title="Saved Posts"
+          description="Opportunities and posts you bookmarked from the feed."
+        />
+
+        <div className={styles.postsHeader}>
           <div>
-            <h2>Saved Posts</h2>
-            <p>Opportunities and posts you bookmarked from the feed.</p>
+            <Bookmark size={19} />
+            <span>Bookmarked Posts</span>
           </div>
+
+          <span className={styles.postCount}>
+            {savedList.length} Saved
+          </span>
         </div>
 
         {savedList.length > 0 ? (
-          <div className={styles.postsGrid}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
             {savedList.map((post, index) => (
-              <article key={post.id || index} className={styles.postCard}>
-                <div className={styles.postTop}>
-                  <div className={styles.postBadge}>
-                    <Bookmark size={13} />
-                    {post.type || "SAVED POST"}
-                  </div>
-
-                  <span className={styles.postDate}>
-                    <Clock size={14} />
-                    {post.createdAt
-                      ? new Date(post.createdAt).toLocaleDateString()
-                      : ""}
-                  </span>
-                </div>
-
-                <h3>{post.title || post.role || "Saved Opportunity"}</h3>
-                <p>{post.content || ""}</p>
-
-                <div className={styles.postFooter}>
-                  <span>
-                    {post.company ? `${post.company} • ` : ""}
-                    {post.authorName || "Alumni"}
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.viewPostButton}
-                    onClick={() => navigate(`${feedBase}#job-${post.id}`)}
-                  >
-                    View Post
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              </article>
+              <JobCard
+                key={post.id || post._id || index}
+                job={mapPostToJob(post)}
+                conversations={[]}
+                showToast={(msg) => toast.info(msg)}
+              />
             ))}
           </div>
         ) : (
@@ -1000,14 +981,12 @@ const OwnProfileView = () => {
         <aside className={styles.sidebar}>
           <div className={styles.profileIdentity}>
             <div className={styles.profileImageWrapper}>
-              {profile.personal.profileImage ? (
+              {profile.personal.profileImage && !imgError ? (
                 <img
                   src={profile.personal.profileImage}
                   alt={displayName}
                   className={styles.profileImage}
-                  onError={(event) => {
-                    event.currentTarget.style.display = "none";
-                  }}
+                  onError={() => setImgError(true)}
                 />
               ) : (
                 <div className={styles.profileInitials}>{initials}</div>
@@ -1055,53 +1034,55 @@ const OwnProfileView = () => {
         </aside>
 
         <main className={styles.mainContent}>
-          <header className={styles.pageHeader}>
-            <div className={styles.headerInfo}>
-              <span className={styles.pageEyebrow}>
-                {roleName} Profile
-              </span>
+          {activePage !== "saved" && (
+            <header className={styles.pageHeader}>
+              <div className={styles.headerInfo}>
+                <span className={styles.pageEyebrow}>
+                  {roleName} Profile
+                </span>
 
-              <h1>{activeNavigation?.label}</h1>
-              <p>View and manage your profile information.</p>
-            </div>
-
-            {canEdit && (
-              <div className={styles.headerActions}>
-                {!editing ? (
-                  <button
-                    type="button"
-                    className={styles.editButton}
-                    onClick={handleEdit}
-                  >
-                    <Pencil size={16} />
-                    Edit Details
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={styles.cancelButton}
-                      onClick={handleCancel}
-                      disabled={saving}
-                    >
-                      <X size={16} />
-                      Cancel
-                    </button>
-
-                    <button
-                      type="button"
-                      className={styles.saveButton}
-                      onClick={handleSave}
-                      disabled={saving}
-                    >
-                      <Save size={16} />
-                      {saving ? "Saving..." : "Save Changes"}
-                    </button>
-                  </>
-                )}
+                <h1>{activeNavigation?.label}</h1>
+                <p>View and manage your profile information.</p>
               </div>
-            )}
-          </header>
+
+              {canEdit && (
+                <div className={styles.headerActions}>
+                  {!editing ? (
+                    <button
+                      type="button"
+                      className={styles.editButton}
+                      onClick={handleEdit}
+                    >
+                      <Pencil size={16} />
+                      Edit Details
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={styles.cancelButton}
+                        onClick={handleCancel}
+                        disabled={saving}
+                      >
+                        <X size={16} />
+                        Cancel
+                      </button>
+
+                      <button
+                        type="button"
+                        className={styles.saveButton}
+                        onClick={handleSave}
+                        disabled={saving}
+                      >
+                        <Save size={16} />
+                        {saving ? "Saving..." : "Save Changes"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </header>
+          )}
 
           <div className={styles.contentDivider} />
 
@@ -1161,95 +1142,46 @@ const MemberProfileView = ({ memberId }) => {
   const initialMember = location.state?.member || null;
 
   const [member, setMember] = useState(initialMember);
+  const [memberPosts, setMemberPosts] = useState([]);
   const [memberLoading, setMemberLoading] = useState(!initialMember);
+  const [postsLoading, setPostsLoading] = useState(true);
   const [memberError, setMemberError] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
 
-  const {
-    jobs,
-    loading: postsLoading,
-    error: postsError,
-    reload: reloadPosts,
-  } = usePosts();
   const { showToast, Toast } = useToast();
 
-  useEffect(() => {
-    let active = true;
-    setAvatarFailed(false);
+  const loadMemberProfile = useCallback(async () => {
+    try {
+      if (!initialMember) setMemberLoading(true);
+      setPostsLoading(true);
+      setMemberError("");
 
-    (async () => {
-      try {
-        if (!initialMember) setMemberLoading(true);
-        setMemberError("");
-
-        const [byIdRes, allRes] = await Promise.allSettled([
-          getAlumniMemberById(memberId),
-          getAlumniMembers(),
-        ]);
-
-        if (!active) return;
-
-        const rawById =
-          byIdRes.status === "fulfilled"
-            ? byIdRes.value?.data || byIdRes.value
-            : null;
-
-        const allList =
-          allRes.status === "fulfilled"
-            ? Array.isArray(allRes.value?.data)
-              ? allRes.value.data
-              : Array.isArray(allRes.value)
-                ? allRes.value
-                : []
-            : [];
-
-        const enrichedMatch = allList.find(
-          (item) => String(item.id || item._id) === String(memberId)
-        );
-
-        const merged =
-          rawById || enrichedMatch
-            ? { ...(rawById || {}), ...(enrichedMatch || {}) }
-            : initialMember;
-
-        if (merged) {
-          setMember(merged);
-        } else {
-          setMemberError("Member profile not found.");
-        }
-      } catch (err) {
-        if (!active) return;
-        if (!initialMember) {
-          setMemberError(
-            err?.response?.data?.message || "Failed to load member profile."
-          );
-        }
-      } finally {
-        if (active) setMemberLoading(false);
+      const res = await getAlumniMemberById(memberId);
+      const data = res?.data || res;
+      if (data && typeof data === "object") {
+        setMember((prev) => ({ ...(prev || {}), ...data }));
+      } else if (!initialMember) {
+        setMemberError("Member profile not found.");
       }
-    })();
 
-    return () => {
-      active = false;
-    };
-  }, [memberId]);
+      const rawPosts = Array.isArray(res?.posts) ? res.posts : [];
+      setMemberPosts(rawPosts.map(mapPostToJob));
+    } catch (err) {
+      if (!initialMember) {
+        setMemberError(
+          err?.response?.data?.message || "Failed to load member profile."
+        );
+      }
+    } finally {
+      setMemberLoading(false);
+      setPostsLoading(false);
+    }
+  }, [memberId, initialMember]);
 
-  const memberPosts = useMemo(() => {
-    if (!member) return [];
-    const memberEmail = (member.email || "").trim().toLowerCase();
-    const possibleIds = new Set(
-      [member.userId, member.id, member._id].filter(Boolean).map(String)
-    );
-
-    return jobs.filter((job) => {
-      const authorEmail = (job.alumni?.email || "").trim().toLowerCase();
-      const authorId = job.alumni?.id ? String(job.alumni.id) : "";
-      return (
-        (memberEmail && authorEmail && memberEmail === authorEmail) ||
-        (authorId && possibleIds.has(authorId))
-      );
-    });
-  }, [jobs, member]);
+  useEffect(() => {
+    setAvatarFailed(false);
+    loadMemberProfile();
+  }, [loadMemberProfile]);
 
   if (memberLoading) {
     return (
@@ -1479,17 +1411,6 @@ const MemberProfileView = ({ memberId }) => {
 
               {postsLoading ? (
                 <div className={styles.memberStateBox}>Loading posts...</div>
-              ) : postsError ? (
-                <div className={styles.memberStateBox}>
-                  <p>{postsError}</p>
-                  <button
-                    type="button"
-                    className={styles.memberRetryBtn}
-                    onClick={reloadPosts}
-                  >
-                    Retry
-                  </button>
-                </div>
               ) : memberPosts.length === 0 ? (
                 <div className={styles.memberEmptyPosts}>
                   <FileText size={32} />

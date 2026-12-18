@@ -4,6 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import User from "../../models/User.js";
 import alumniprofile from "../../models/alumniprofile.js";
+import Post from "../../models/post.js";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
 
 interface DecodedToken {
@@ -124,8 +125,10 @@ export const getProfileByToken = async (
       .select("-password")
       .populate({
         path: "savedPosts",
-        select: "title content company role location type createdAt author",
-        populate: { path: "author", select: "name displayName profilePic" },
+        populate: [
+          { path: "author", select: "name displayName email profilePic" },
+          { path: "comments.user", select: "name displayName username profilePic" },
+        ],
       })
       .lean();
 
@@ -148,6 +151,14 @@ export const getProfileByToken = async (
       });
       return;
     }
+
+    const authoredPosts = user?._id
+      ? await Post.find({ author: user._id })
+          .sort({ createdAt: -1 })
+          .populate("author", "name displayName email profilePic")
+          .populate("comments.user", "name displayName username profilePic")
+          .lean()
+      : [];
 
     const profileData = {
       id: user?._id?.toString() || profile?._id?.toString(),
@@ -184,21 +195,44 @@ export const getProfileByToken = async (
       officialEmail: profile?.officialEmail || "",
       linkedInUrl: profile?.linkedInUrl || "",
 
-      // Saved Posts
+      // Saved Posts (full post objects compatible with JobCard)
       savedPosts: Array.isArray((user as any)?.savedPosts)
         ? (user as any).savedPosts.map((sp: any) => ({
+            ...sp,
             id: sp._id?.toString(),
-            title: sp.title || "",
-            content: sp.content || "",
-            company: sp.company || "",
-            role: sp.role || "",
-            location: sp.location || "",
-            type: sp.type || "",
-            createdAt: sp.createdAt,
-            authorName:
-              sp.author?.displayName || sp.author?.name || "Alumni",
+            isLiked: Boolean(
+              user?._id &&
+                Array.isArray(sp.likedBy) &&
+                sp.likedBy.some((id: any) => id.toString() === user._id.toString())
+            ),
+            isSaved: true,
           }))
         : [],
+
+      // Authored Posts (full post objects compatible with JobCard)
+      posts: authoredPosts.map((p: any) => ({
+        ...p,
+        id: p._id?.toString(),
+        description: p.content || "",
+        isLiked: Boolean(
+          user?._id &&
+            Array.isArray(p.likedBy) &&
+            p.likedBy.some((id: any) => id.toString() === user._id.toString())
+        ),
+        isSaved: Boolean(
+          Array.isArray((user as any)?.savedPosts) &&
+            (user as any).savedPosts.some(
+              (sp: any) => (sp._id || sp).toString() === p._id?.toString()
+            )
+        ),
+        date: p.createdAt
+          ? new Date(p.createdAt).toLocaleDateString("en-GB", {
+              day: "2-digit",
+              month: "long",
+              year: "numeric",
+            })
+          : "",
+      })),
     };
 
     res.status(200).json({

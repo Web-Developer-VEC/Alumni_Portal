@@ -1,6 +1,6 @@
 ﻿import { Router } from "express";
 import passport from "../../config/passport.js";
-import { sendOTP, register ,setPassword,login} from "../../controllers/auth/auth.controller.js";
+import { sendOTP, register, setPassword, login, refreshAccessToken, logoutUser } from "../../controllers/auth/auth.controller.js";
 import { googleLogin } from "../../controllers/auth/passport.controller.js";
 
 const router = Router();
@@ -26,5 +26,7 @@ router.post("/send-otp", sendOTP);
 router.post("/register", register);
 router.post("/set-password", setPassword);
 router.post("/login", login);
+router.post("/refresh", refreshAccessToken);
+router.post("/logout", logoutUser);
 
 export default router;

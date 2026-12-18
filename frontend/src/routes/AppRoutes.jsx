@@ -1,4 +1,6 @@
-import { Routes, Route } from "react-router-dom";
+import { useEffect } from "react";
+import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import { getToken, getRole, getUser } from "../api/session";
 
 import LandingPage from "../pages/Landing/LandingPage";
 import Login from "../pages/auth/Login";
@@ -26,6 +28,39 @@ import NotFound from "../components/common/NotFound";
 import Mentorship from "../pages/alumni/Mentorship";
 
 // import FeedbackForm from "../pages/feedback/FeedbackForm"; 
+const ProtectedRoute = ({ allowedRole, children }) => {
+    const navigate = useNavigate();
+    const token = getToken();
+
+    useEffect(() => {
+        const onStorage = (e) => {
+            if (e.key === "token" && !e.newValue) {
+                navigate("/", { replace: true });
+            }
+        };
+        window.addEventListener("storage", onStorage);
+        return () => window.removeEventListener("storage", onStorage);
+    }, [navigate]);
+
+    if (!token) {
+        return <Navigate to="/" replace />;
+    }
+
+    const user = getUser();
+    const role = String(getRole() || user?.role || "").toUpperCase();
+    if (allowedRole && role && role !== allowedRole) {
+        const home =
+            role === "ADMIN"
+                ? "/admin"
+                : role === "ALUMNI"
+                  ? "/alumni"
+                  : "/student";
+        return <Navigate to={home} replace />;
+    }
+
+    return children;
+};
+
 function AppRoute() {
     return (
         <Routes>
@@ -36,7 +71,14 @@ function AppRoute() {
             
       
 
-            <Route path="/student" element={<StudentLayout />}>
+            <Route
+                path="/student"
+                element={
+                    <ProtectedRoute allowedRole="STUDENT">
+                        <StudentLayout />
+                    </ProtectedRoute>
+                }
+            >
                 <Route index element={<AlumniJobFeed />} />
                 <Route path="members" element={<Members />} />
                 <Route path="gallery" element={<Gallery />}/>
@@ -48,7 +90,14 @@ function AppRoute() {
                 <Route path="messages" element={<Messages />} />
             </Route >
 
-            <Route path="/admin" element={<AdminLayout />}>
+            <Route
+                path="/admin"
+                element={
+                    <ProtectedRoute allowedRole="ADMIN">
+                        <AdminLayout />
+                    </ProtectedRoute>
+                }
+            >
                 <Route index element={<AlumniJobFeed />} />
                 <Route path="gallery" element={<Gallery />}/>
                 <Route path="members" element={<Members />} />
@@ -61,7 +110,14 @@ function AppRoute() {
                 <Route path="notifications" element={<Notifications />} />
             </Route>
 
-            <Route path="/alumni" element={<AlumniLayout/>}>
+            <Route
+                path="/alumni"
+                element={
+                    <ProtectedRoute allowedRole="ALUMNI">
+                        <AlumniLayout />
+                    </ProtectedRoute>
+                }
+            >
                 <Route index element={<AlumniJobFeed />} />
                 <Route path="createpost" element={<UploadPost />} />
                 <Route path="gallery" element={<Gallery />}/>
