@@ -1,3 +1,4 @@
+
 import React, { useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
@@ -5,7 +6,10 @@ import {
   UsersRound,
   Plus,
   Calendar,
-  Images
+  Images,
+  MessageCircle,
+  Bell,
+  Image
 } from "lucide-react";
 import styles from "./Footer1.module.css";
 
@@ -41,18 +45,14 @@ const BottomNav = () => {
     user?.userRole ||
     user?.user_role ||
     "STUDENT"
-  )
-    .trim()
-    .toUpperCase();
+  ).trim().toUpperCase();
 
   const basePath = useMemo(() => {
     switch (role) {
       case "ADMIN":
         return "/admin";
-
       case "ALUMNI":
         return "/alumni";
-
       case "STUDENT":
       default:
         return "/student";
@@ -64,75 +64,33 @@ const BottomNav = () => {
       case "ALUMNI":
         return {
           left: [
-            {
-              id: "home",
-              label: "Home",
-              icon: Home,
-              path: "/alumni"
-            },
-            {
-              id: "members",
-              label: "Members",
-              icon: UsersRound,
-              path: "/alumni/members"
-            }
+            { id: "home", label: "Home", icon: Home, path: "/alumni" },
+            { id: "members", label: "Members", icon: UsersRound, path: "/alumni/members" },
+            { id: "events", label: "Events", icon: Calendar, path: "/alumni/events" }
           ],
-
           center: {
             id: "add-post",
             label: "Add Post",
             icon: Plus,
             path: "/alumni/createpost"
           },
-
           right: [
-            {
-              id: "events",
-              label: "Events",
-              icon: Calendar,
-              path: "/alumni/events"
-            },
-            {
-              id: "gallery",
-              label: "Gallery",
-              icon: Images,
-              path: "/alumni/gallery"
-            }
+            { id: "gallery", label: "Gallery", icon: Images, path: "/alumni/gallery" },
+            { id: "message", label: "Message", icon: MessageCircle, path: "/alumni/messages" },
+            { id: "notification", label: "Notification", icon: Bell, path: "/alumni/notifications" }
           ]
         };
 
       case "ADMIN":
         return {
           left: [
-            {
-              id: "home",
-              label: "Home",
-              icon: Home,
-              path: "/admin"
-            },
-            {
-              id: "members",
-              label: "Members",
-              icon: UsersRound,
-              path: "/admin/members"
-            }
+            { id: "home", label: "Home", icon: Home, path: "/admin" },
+            { id: "members", label: "Members", icon: UsersRound, path: "/admin/members" }
           ],
-
-          center: null,
-
+          center:[{ id: "events", label: "Events", icon: Calendar, path: "/admin/events" }],
           right: [
-            {
-              id: "events",
-              label: "Events",
-              icon: Calendar,
-              path: "/admin/events"
-            },
-            {
-              id: "gallery",
-              label: "Gallery",
-              icon: Images,
-              path: "/admin/gallery"
-            }
+            { id: "gallery", label: "Gallery", icon: Image, path: "/admin/gallery" },
+            { id: "notifications", label: "Notifications", icon: Bell, path: "/admin/notifications" }
           ]
         };
 
@@ -140,35 +98,16 @@ const BottomNav = () => {
       default:
         return {
           left: [
-            {
-              id: "home",
-              label: "Home",
-              icon: Home,
-              path: "/student"
-            },
-            {
-              id: "alumni",
-              label: "Alumni",
-              icon: UsersRound,
-              path: "/student/members"
-            }
+            { id: "home", label: "Home", icon: Home, path: "/student" },
+            { id: "alumni", label: "Alumni", icon: UsersRound, path: "/student/members" }
           ],
-
-          center: null,
-
+          center: [
+            { id: "events", label: "Events", icon: Calendar, path: "/student/events" },
+            { id: "gallery", label: "Gallery", icon: Images, path: "/student/gallery" }
+          ],
           right: [
-            {
-              id: "events",
-              label: "Events",
-              icon: Calendar,
-              path: "/student/events"
-            },
-            {
-              id: "gallery",
-              label: "Gallery",
-              icon: Images,
-              path: "/student/gallery"
-            }
+            { id: "messages", label: "Message", icon: MessageCircle, path: "/student/messages" },
+            { id: "notifications", label: "Notifications", icon: Bell, path: "/student/notifications" }
           ]
         };
     }
@@ -197,65 +136,55 @@ const BottomNav = () => {
       <button
         key={item.id}
         type="button"
-        className={`${styles.navItem} ${
-          active ? styles.active : ""
-        }`}
+        className={`${styles.navItem} ${active ? styles.active : ""}`}
         onClick={() => handleNavigation(item.path)}
       >
         <span className={styles.iconWrapper}>
-          <Icon
-            size={21}
-            strokeWidth={active ? 2.3 : 1.8}
-          />
+          <Icon size={21} strokeWidth={active ? 2.3 : 1.8} />
 
-          {active && (
-            <span className={styles.activeDot} />
-          )}
+          {active && <span className={styles.activeDot} />}
         </span>
 
-        <span className={styles.label}>
-          {item.label}
-        </span>
+        <span className={styles.label}>{item.label}</span>
       </button>
     );
   };
 
-  const CenterIcon = navigation.center?.icon;
-
   const hasCenter = Boolean(
-    navigation.center && CenterIcon
+    navigation.center &&
+    !Array.isArray(navigation.center) &&
+    navigation.center.icon
   );
+
+  const isAdmin = role === "ADMIN";
 
   return (
     <footer className={styles.footer}>
       <div
-        className={`${styles.navigation} ${
-          hasCenter ? styles.hasCenter : ""
+        className={`${styles.navigation} ${hasCenter ? styles.hasCenter : ""} ${
+          isAdmin ? styles.adminNav : ""
         }`}
       >
         <div className={`${styles.navGroup} ${styles.left}`}>
           {navigation.left.map(renderNavItem)}
         </div>
 
-        {hasCenter && (
+        {Array.isArray(navigation.center) ? (
+          <div className={`${styles.navGroup} ${styles.centerItems}`}>
+            {navigation.center.map(renderNavItem)}
+          </div>
+        ) : hasCenter ? (
           <div className={styles.centerAction}>
             <button
               type="button"
               className={`${styles.plusButton} ${
-                isActive(navigation.center.path)
-                  ? styles.plusActive
-                  : ""
+                isActive(navigation.center.path) ? styles.plusActive : ""
               }`}
-              onClick={() =>
-                handleNavigation(navigation.center.path)
-              }
+              onClick={() => handleNavigation(navigation.center.path)}
               aria-label={navigation.center.label}
             >
               <span className={styles.plusInner}>
-                <CenterIcon
-                  size={27}
-                  strokeWidth={2.3}
-                />
+                <navigation.center.icon size={27} strokeWidth={2.3} />
               </span>
             </button>
 
@@ -263,7 +192,7 @@ const BottomNav = () => {
               {navigation.center.label}
             </span>
           </div>
-        )}
+        ) : null}
 
         <div className={`${styles.navGroup} ${styles.right}`}>
           {navigation.right.map(renderNavItem)}
