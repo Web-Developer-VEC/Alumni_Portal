@@ -2979,50 +2979,8 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
 
             </aside>
 
-            {/* RIGHT COLUMN: Start a Post + Controls + Posts Feed */}
+            {/* RIGHT COLUMN: Controls + Posts Feed */}
             <div className={styles.rightFeedCol}>
-              {currentRole === "ALUMNI" && (
-                <div className={styles.startPostCard}>
-                  <div className={styles.startPostTop}>
-                    {profileAvatar ? (
-                      <img
-                        src={profileAvatar}
-                        alt={profileName}
-                        className={styles.startPostAvatar}
-                      />
-                    ) : (
-                      <div className={styles.startPostAvatarFallback}>
-                        {initials(profileName)}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className={styles.startPostTrigger}
-                      onClick={() => navigate("/alumni/createpost")}
-                    >
-                      Start a post — share an opportunity or update...
-                    </button>
-                  </div>
-                  <div className={styles.startPostActions}>
-                    <button
-                      type="button"
-                      className={styles.startPostActionBtn}
-                      onClick={() => navigate("/alumni/createpost")}
-                    >
-                      <Icon name="fullscreen" className={styles.icon16} />
-                      <span>Photo / Media</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.startPostActionBtn}
-                      onClick={() => navigate("/alumni/createpost")}
-                    >
-                      <Icon name="workspace_premium" className={styles.icon16} />
-                      <span>Job Referral</span>
-                    </button>
-                  </div>
-                </div>
-              )}
 
               {filtersOpen && isMobile && (
                 <FilterSidebar
@@ -3047,16 +3005,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                 />
 
                 {filtersOpen && !isMobile && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: "100%",
-                      right: "-40px",
-                      maxWidth: "calc(100vw - 32px)",
-                      marginTop: "8px",
-                      zIndex: 40,
-                    }}
-                  >
+                  <div className={styles.floatingFilterBox}>
                     <FilterSidebar
                       jobs={jobs}
                       value={filters}
