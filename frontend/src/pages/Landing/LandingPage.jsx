@@ -25,6 +25,11 @@ const s = (...classes) => {
   return Array.from(result).join(" ");
 };
 import vecLogo from "../../assets/VEC_Logo.png";
+import socialLinkedin from "../../assets/social-linkedin.png";
+import socialInstagram from "../../assets/social-instagram.png";
+import socialX from "../../assets/social-x.png";
+import socialFacebook from "../../assets/social-facebook.jpg";
+import googlePlayIcon from "../../assets/google-play.png";
 import { getLandingData } from "../../api/landing";
 import { getToken, getRole, getUser } from "../../api/session";
 import {
@@ -1938,21 +1943,20 @@ function LandingPage() {
             <div className={s("app-buttons")}>
               <button type="button">
                 <span>
-                  <PlayCircle size={20} />
+                  <img
+                    src={googlePlayIcon}
+                    alt="Google Play"
+                    style={{
+                      width: "24px",
+                      height: "24px",
+                      objectFit: "contain",
+                      display: "block",
+                    }}
+                  />
                 </span>
                 <div>
                   <small>COMING SOON ON</small>
                   <strong>Google Play</strong>
-                </div>
-              </button>
-
-              <button type="button">
-                <span>
-                  <Apple size={20} />
-                </span>
-                <div>
-                  <small>COMING SOON ON</small>
-                  <strong>App Store</strong>
                 </div>
               </button>
             </div>
@@ -2052,152 +2056,54 @@ function LandingPage() {
 
               <div className={s("lp-footer-socials")}>
                 <a
-                  href="#"
+                  href="https://www.instagram.com/vec_chennai/"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Instagram"
                 >
-                  <InstagramIcon width={26} height={26} />
+                  <img
+                    src={socialInstagram}
+                    alt="Instagram"
+                    style={{ transform: "scale(1.24)" }}
+                  />
                 </a>
                 <a
-                  href="#"
+                  href="https://www.linkedin.com/school/velammal-engineering-college/"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="LinkedIn"
                 >
-                  <LinkedinIcon width={26} height={26} />
+                  <img
+                    src={socialLinkedin}
+                    alt="LinkedIn"
+                    style={{ transform: "scale(1.04)" }}
+                  />
                 </a>
                 <a
-                  href="#"
+                  href="https://x.com/VelammalEnggC"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Twitter"
                 >
-                  <TwitterIcon width={26} height={26} />
+                  <img
+                    src={socialX}
+                    alt="X"
+                    style={{ transform: "scale(1.22)" }}
+                  />
                 </a>
                 <a
-                  href="#"
+                  href="https://www.facebook.com/velammalengineeringcollege"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Facebook"
                 >
-                  <FacebookIcon width={26} height={26} />
+                  <img
+                    src={socialFacebook}
+                    alt="Facebook"
+                    style={{ transform: "scale(1.26)" }}
+                  />
                 </a>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ---------- QUICK LINKS ---------- */}
-        <div className={s("lp-footer-quick")}>
-          <h3>Quick Links</h3>
-
-          <div className={s("lp-footer-quick-grid")}>
-            {/* Profile */}
-            <div>
-              <h4 className={s("lp-quick-head")}>Profile</h4>
-              <ul>
-                <li>
-                  <Link to="/abt-us">About Us</Link>
-                </li>
-                <li>
-                  <Link to="/abt-yr">AISHE</Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "NBA" }}>
-                    NBA
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "NAAC" }}>
-                    NAAC
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "NIRF" }}>
-                    NIRF
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "QS Rating" }}>
-                    QS Rating
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/iic">IIC</Link>
-                </li>
-              </ul>
-            </div>
-
-            {/* Academics */}
-            <div>
-              <h4 className={s("lp-quick-head")}>Academics</h4>
-              <ul>
-                <li>
-                  <a href="/departments">Departments</a>
-                </li>
-                <li>
-                  <a href="/programs">Programmes</a>
-                </li>
-                <li>
-                  <a href="/library">Library</a>
-                </li>
-                <li>
-                  <a href="/nss">NSS</a>
-                </li>
-                <li>
-                  <a href="/ncc">NCC</a>
-                </li>
-                <li>
-                  <a href="/yrc">YRC</a>
-                </li>
-                <li>
-                  <a href="/sports">Sports</a>
-                </li>
-              </ul>
-            </div>
-
-            {/* Important */}
-            <div>
-              <h4 className={s("lp-quick-head")}>Important</h4>
-              <ul>
-                <li>
-                  <a
-                    href="https://vecchennai.org/studentlogin/login.php?done=/studentlogin/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Student Login
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="https://vecchennai.org/stafflogin/login.php?done=/stafflogin/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Faculty Login
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="https://easycollege.in/vecengg/college/webpayindex.aspx"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Fees Payment
-                  </a>
-                </li>
-                <li>
-                  <a href="/grievances">Grievances</a>
-                </li>
-                <li>
-                  <a href="/admin_auth">Login</a>
-                </li>
-                <li>
-                  <a href="/careers">Careers</a>
-                </li>
-              </ul>
             </div>
           </div>
         </div>
