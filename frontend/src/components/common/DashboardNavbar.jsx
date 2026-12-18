@@ -768,8 +768,10 @@ const Navbar = () => {
     const token = getToken();
     if (!token) return;
     const currentUser = getUser();
+    console.log("😊😊😊",import.meta.env.VITE_URL);
+    
     const myId = currentUser?.id || currentUser?._id;
-    const socket = io("http://localhost:5000", {
+    const socket = io(import.meta.env.VITE_URL, {
       auth: { token },
     });
 

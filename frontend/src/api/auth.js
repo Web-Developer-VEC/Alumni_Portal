@@ -20,5 +20,5 @@ export const loginUser = async ({ username, password }) => {
 // ===============================
 
 export const googleSignup = () => {
-    window.location.href = "http://localhost:5000/api/auth/google";
+    window.location.href = import.meta.env.VITE_URL+"/api/auth/google";
 };

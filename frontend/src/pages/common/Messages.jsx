@@ -747,6 +747,7 @@ const Messages = () => {
     }, [activeMessages.length, activeConvId]);
 
     useEffect(() => {
+        if (currentRole !== "STUDENT" && currentRole !== "ALUMNI") return;
         let mounted = true;
         const loadInitial = async () => {
             try {
@@ -774,19 +775,41 @@ const Messages = () => {
                 const mappedConvs = (convRes.conversations || []).map((c) =>
                     mapApiConversation(c, myId)
                 );
+                const mappedUsers = (usersRes.users || []).map((u) => ({
+                    id: u._id || u.id,
+                    name: u.displayName || u.name || u.email,
+                    email: u.email,
+                    role: u.role,
+                    profilePic: u.profilePic || "",
+                    department: u.department || "",
+                    batch: u.batch || "",
+                    programme: u.programme || "",
+                    company: u.company || "",
+                    designation: u.designation || "",
+                    industry: u.industry || "",
+                    workLocation: u.workLocation || "",
+                }));
+                setEligibleUsers(mappedUsers);
+
                 const params = new URLSearchParams(window.location.search);
                 const requestedConvId = params.get("conversationId");
                 const requestedUserId = params.get("userId");
 
+                const requestedConv = requestedConvId
+                    ? mappedConvs.find((c) => c.id === requestedConvId)
+                    : null;
+
                 if (
-                    requestedConvId &&
-                    mappedConvs.some((c) => c.id === requestedConvId)
+                    requestedConv &&
+                    canMessageRole(currentRole, requestedConv.participant?.role)
                 ) {
                     setConversations(mappedConvs);
                     setActiveConvId(requestedConvId);
                 } else if (requestedUserId && requestedUserId !== myId) {
                     const existingWithUser = mappedConvs.find(
-                        (c) => c.participant?.id === requestedUserId
+                        (c) =>
+                            c.participant?.id === requestedUserId &&
+                            canMessageRole(currentRole, c.participant?.role)
                     );
                     if (existingWithUser) {
                         setConversations(mappedConvs);
@@ -824,21 +847,6 @@ const Messages = () => {
                         setActiveConvId((prev) => prev || mappedConvs[0].id);
                     }
                 }
-                const mappedUsers = (usersRes.users || []).map((u) => ({
-                    id: u._id || u.id,
-                    name: u.displayName || u.name || u.email,
-                    email: u.email,
-                    role: u.role,
-                    profilePic: u.profilePic || "",
-                    department: u.department || "",
-                    batch: u.batch || "",
-                    programme: u.programme || "",
-                    company: u.company || "",
-                    designation: u.designation || "",
-                    industry: u.industry || "",
-                    workLocation: u.workLocation || "",
-                }));
-                setEligibleUsers(mappedUsers);
             } catch (err) {
                 console.error("Failed to load messaging data:", err);
             }
@@ -847,9 +855,10 @@ const Messages = () => {
         return () => {
             mounted = false;
         };
-    }, [myId]);
+    }, [myId, currentRole]);
 
     useEffect(() => {
+        if (currentRole !== "STUDENT" && currentRole !== "ALUMNI") return;
         if (!activeConvId || String(activeConvId).startsWith("draft_")) return;
         let mounted = true;
         fetchMessages(activeConvId)
@@ -872,9 +881,10 @@ const Messages = () => {
     }, [activeConvId, myId]);
 
     useEffect(() => {
+        if (currentRole !== "STUDENT" && currentRole !== "ALUMNI") return;
         const token = getToken();
         if (!token) return;
-        const socket = io("http://localhost:5000", {
+        const socket = io(import.meta.env.VITE_URL, {
             auth: { token },
         });
 
@@ -1557,8 +1567,8 @@ const Messages = () => {
         activeConv?.initiatorId === myId &&
         myInitialCount >= initialLimit;
 
-    // Block Admin access if manually navigated to /messages
-    if (currentRole === "ADMIN") {
+    // Block Admin and non-Student/Alumni access if manually navigated to /messages
+    if (currentRole !== "STUDENT" && currentRole !== "ALUMNI") {
         return (
             <div className={styles.page}>
                 <div className={styles.shell} style={{ gridTemplateColumns: "1fr" }}>
