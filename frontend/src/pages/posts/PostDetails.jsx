@@ -2652,8 +2652,6 @@ function FilterSidebar({
 /* -------------------------------------------------------------------------- */
 /*  Page                                                                      */
 /* -------------------------------------------------------------------------- */
-export { JobCard, mapPostToJob };
-
 export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const navigate = useNavigate();
   const { jobs, setJobs, loading, loadingMore, hasMore, loadMore, error, reload } = usePosts();
@@ -3084,4 +3082,4 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
   );
 }
 
-export { FontStyles, JobCard, usePosts, useToast, absUrl, initials };
+export { FontStyles, JobCard, mapPostToJob, usePosts, useToast, absUrl, initials };

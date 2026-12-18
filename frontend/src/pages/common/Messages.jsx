@@ -774,17 +774,55 @@ const Messages = () => {
                 const mappedConvs = (convRes.conversations || []).map((c) =>
                     mapApiConversation(c, myId)
                 );
-                setConversations(mappedConvs);
-                const requestedConvId = new URLSearchParams(
-                    window.location.search
-                ).get("conversationId");
+                const params = new URLSearchParams(window.location.search);
+                const requestedConvId = params.get("conversationId");
+                const requestedUserId = params.get("userId");
+
                 if (
                     requestedConvId &&
                     mappedConvs.some((c) => c.id === requestedConvId)
                 ) {
+                    setConversations(mappedConvs);
                     setActiveConvId(requestedConvId);
-                } else if (mappedConvs.length > 0) {
-                    setActiveConvId((prev) => prev || mappedConvs[0].id);
+                } else if (requestedUserId && requestedUserId !== myId) {
+                    const existingWithUser = mappedConvs.find(
+                        (c) => c.participant?.id === requestedUserId
+                    );
+                    if (existingWithUser) {
+                        setConversations(mappedConvs);
+                        setActiveConvId(existingWithUser.id);
+                    } else {
+                        const targetUser = mappedUsers.find(
+                            (u) => u.id === requestedUserId
+                        );
+                        if (targetUser && canMessageRole(currentRole, targetUser.role)) {
+                            const draftConv = {
+                                id: `draft_${targetUser.id}`,
+                                participant: targetUser,
+                                initiatorId: myId,
+                                recipientId: targetUser.id,
+                                status: "PENDING",
+                                lastMessageText: "",
+                                lastMessageType: "text",
+                                lastMessageAt: new Date().toISOString(),
+                                unreadCount: 0,
+                                isArchived: false,
+                                messagingStatus: "initial",
+                                initialLimit: INITIAL_LIMIT,
+                                participantMessageCounts: { [myId]: 0, [targetUser.id]: 0 },
+                            };
+                            setConversations([draftConv, ...mappedConvs]);
+                            setMessagesByConv((prev) => ({ ...prev, [draftConv.id]: [] }));
+                            setActiveConvId(draftConv.id);
+                        } else {
+                            setConversations(mappedConvs);
+                        }
+                    }
+                } else {
+                    setConversations(mappedConvs);
+                    if (mappedConvs.length > 0) {
+                        setActiveConvId((prev) => prev || mappedConvs[0].id);
+                    }
                 }
                 const mappedUsers = (usersRes.users || []).map((u) => ({
                     id: u._id || u.id,

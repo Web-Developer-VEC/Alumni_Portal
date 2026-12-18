@@ -1142,95 +1142,46 @@ const MemberProfileView = ({ memberId }) => {
   const initialMember = location.state?.member || null;
 
   const [member, setMember] = useState(initialMember);
+  const [memberPosts, setMemberPosts] = useState([]);
   const [memberLoading, setMemberLoading] = useState(!initialMember);
+  const [postsLoading, setPostsLoading] = useState(true);
   const [memberError, setMemberError] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
 
-  const {
-    jobs,
-    loading: postsLoading,
-    error: postsError,
-    reload: reloadPosts,
-  } = usePosts();
   const { showToast, Toast } = useToast();
 
-  useEffect(() => {
-    let active = true;
-    setAvatarFailed(false);
+  const loadMemberProfile = useCallback(async () => {
+    try {
+      if (!initialMember) setMemberLoading(true);
+      setPostsLoading(true);
+      setMemberError("");
 
-    (async () => {
-      try {
-        if (!initialMember) setMemberLoading(true);
-        setMemberError("");
-
-        const [byIdRes, allRes] = await Promise.allSettled([
-          getAlumniMemberById(memberId),
-          getAlumniMembers(),
-        ]);
-
-        if (!active) return;
-
-        const rawById =
-          byIdRes.status === "fulfilled"
-            ? byIdRes.value?.data || byIdRes.value
-            : null;
-
-        const allList =
-          allRes.status === "fulfilled"
-            ? Array.isArray(allRes.value?.data)
-              ? allRes.value.data
-              : Array.isArray(allRes.value)
-                ? allRes.value
-                : []
-            : [];
-
-        const enrichedMatch = allList.find(
-          (item) => String(item.id || item._id) === String(memberId)
-        );
-
-        const merged =
-          rawById || enrichedMatch
-            ? { ...(rawById || {}), ...(enrichedMatch || {}) }
-            : initialMember;
-
-        if (merged) {
-          setMember(merged);
-        } else {
-          setMemberError("Member profile not found.");
-        }
-      } catch (err) {
-        if (!active) return;
-        if (!initialMember) {
-          setMemberError(
-            err?.response?.data?.message || "Failed to load member profile."
-          );
-        }
-      } finally {
-        if (active) setMemberLoading(false);
+      const res = await getAlumniMemberById(memberId);
+      const data = res?.data || res;
+      if (data && typeof data === "object") {
+        setMember((prev) => ({ ...(prev || {}), ...data }));
+      } else if (!initialMember) {
+        setMemberError("Member profile not found.");
       }
-    })();
 
-    return () => {
-      active = false;
-    };
-  }, [memberId]);
+      const rawPosts = Array.isArray(res?.posts) ? res.posts : [];
+      setMemberPosts(rawPosts.map(mapPostToJob));
+    } catch (err) {
+      if (!initialMember) {
+        setMemberError(
+          err?.response?.data?.message || "Failed to load member profile."
+        );
+      }
+    } finally {
+      setMemberLoading(false);
+      setPostsLoading(false);
+    }
+  }, [memberId, initialMember]);
 
-  const memberPosts = useMemo(() => {
-    if (!member) return [];
-    const memberEmail = (member.email || "").trim().toLowerCase();
-    const possibleIds = new Set(
-      [member.userId, member.id, member._id].filter(Boolean).map(String)
-    );
-
-    return jobs.filter((job) => {
-      const authorEmail = (job.alumni?.email || "").trim().toLowerCase();
-      const authorId = job.alumni?.id ? String(job.alumni.id) : "";
-      return (
-        (memberEmail && authorEmail && memberEmail === authorEmail) ||
-        (authorId && possibleIds.has(authorId))
-      );
-    });
-  }, [jobs, member]);
+  useEffect(() => {
+    setAvatarFailed(false);
+    loadMemberProfile();
+  }, [loadMemberProfile]);
 
   if (memberLoading) {
     return (
@@ -1460,17 +1411,6 @@ const MemberProfileView = ({ memberId }) => {
 
               {postsLoading ? (
                 <div className={styles.memberStateBox}>Loading posts...</div>
-              ) : postsError ? (
-                <div className={styles.memberStateBox}>
-                  <p>{postsError}</p>
-                  <button
-                    type="button"
-                    className={styles.memberRetryBtn}
-                    onClick={reloadPosts}
-                  >
-                    Retry
-                  </button>
-                </div>
               ) : memberPosts.length === 0 ? (
                 <div className={styles.memberEmptyPosts}>
                   <FileText size={32} />
