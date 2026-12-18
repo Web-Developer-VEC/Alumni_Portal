@@ -5,6 +5,7 @@ import {
     googleSignup,
 } from "../../api/auth";
 import { setSession } from "../../api/session";
+import { getLandingData } from "../../api/landing";
 import {
     User,
     Lock,
@@ -134,13 +135,34 @@ function Login() {
     const [activeIndex, setActiveIndex] = useState(2);
 
     const [isHovered, setIsHovered] = useState(false);
+    const [alumniList, setAlumniList] = useState([]);
+
+    useEffect(() => {
+        let mounted = true;
+        getLandingData()
+            .then((data) => {
+                if (!mounted) return;
+                const list =
+                    Array.isArray(data?.showcaseAlumni) && data.showcaseAlumni.length > 0
+                        ? data.showcaseAlumni.slice(0, 8)
+                        : [];
+                if (list.length > 0) {
+                    setAlumniList(list);
+                    setActiveIndex((idx) => idx % list.length);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            mounted = false;
+        };
+    }, []);
 
 
     /*
      * Move carousel forward.
      */
     const nextSlide = () => {
-        setActiveIndex((current) => (current + 1) % alumni.length);
+        setActiveIndex((current) => (current + 1) % alumniList.length);
     };
 
 
@@ -149,7 +171,7 @@ function Login() {
      */
     const previousSlide = () => {
         setActiveIndex(
-            (current) => (current - 1 + alumni.length) % alumni.length
+            (current) => (current - 1 + alumniList.length) % alumniList.length
         );
     };
 
@@ -170,6 +192,7 @@ function Login() {
     useEffect(() => {
         const error = searchParams.get("error");
         const token = searchParams.get("token");
+        const refreshToken = searchParams.get("refreshToken");
 
         // Google login failed
         if (error) {
@@ -200,6 +223,7 @@ function Login() {
                 // Store Google login session
                 setSession({
                     token,
+                    refreshToken,
                     role,
                     user: {
                         id: payload.id,
@@ -213,6 +237,7 @@ function Login() {
                 // Remove token from URL
                 const params = new URLSearchParams(searchParams);
                 params.delete("token");
+                params.delete("refreshToken");
 
                 setSearchParams(params, { replace: true });
 
@@ -276,12 +301,12 @@ function Login() {
     const getRelativePosition = (index) => {
         let difference = index - activeIndex;
 
-        if (difference > alumni.length / 2) {
-            difference -= alumni.length;
+        if (difference > alumniList.length / 2) {
+            difference -= alumniList.length;
         }
 
-        if (difference < -alumni.length / 2) {
-            difference += alumni.length;
+        if (difference < -alumniList.length / 2) {
+            difference += alumniList.length;
         }
 
         return difference;
@@ -291,7 +316,7 @@ function Login() {
     /*
      * Only render the cards that should actually be visible.
      */
-    const visibleCards = alumni.filter((_, index) => {
+    const visibleCards = alumniList.filter((_, index) => {
         const position = getRelativePosition(index);
 
         return position >= -2 && position <= 2;
@@ -345,6 +370,7 @@ function Login() {
             // Store login session
             setSession({
                 token,
+                refreshToken: data.refreshToken,
                 role,
                 user,
             });
@@ -493,7 +519,7 @@ function Login() {
                         <div className={styles["alumni-carousel"]}>
 
                             {visibleCards.map((person) => {
-                                const position = getRelativePosition(person.id - 1);
+                                const position = getRelativePosition(alumniList.indexOf(person));
                                 let cardClass = styles["alumni-card"];
 
                                 if (position === -2) {
@@ -515,7 +541,8 @@ function Login() {
                                         key={person.id}
                                         className={cardClass}
                                         onClick={() => {
-                                            setActiveIndex(person.id - 1);
+                                            const idx = alumniList.indexOf(person);
+                                            if (idx >= 0) setActiveIndex(idx);
                                         }}
                                     >
 
@@ -571,7 +598,7 @@ function Login() {
 
                     <div className={styles["carousel-indicators"]}>
 
-                        {alumni.map((person, index) => (
+                        {alumniList.map((person, index) => (
                             <button
                                 type="button"
                                 key={person.id}

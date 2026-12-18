@@ -53,7 +53,8 @@ import VECLOGO from "../../assets/VEC_Logo.png";
 import Profile from "../../assets/profile.jpg";
 
 import { io } from "socket.io-client";
-import { getToken, getUser } from "../../api/session";
+import api from "../../api/api";
+import { clearSession, getToken, getUser } from "../../api/session";
 import { fetchNotifications } from "../../api/notifications";
 import { fetchConversations } from "../../api/messages";
 
@@ -77,6 +78,7 @@ const Navbar = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
+  const [navProfile, setNavProfile] = useState(null);
 
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -201,6 +203,8 @@ const Navbar = () => {
 
   const userName =
 
+    navProfile?.fullName ||
+
     user?.name ||
 
     user?.fullName ||
@@ -228,6 +232,8 @@ const Navbar = () => {
 
 
   const userDepartment =
+
+    navProfile?.department ||
 
     user?.department ||
 
@@ -685,6 +691,25 @@ const Navbar = () => {
     const token = getToken();
     if (!token) return;
     let mounted = true;
+    api
+      .get("/general/profile")
+      .then((res) => {
+        if (!mounted) return;
+        const data = res.data?.data || res.data?.profile || res.data;
+        if (data && typeof data === "object") {
+          setNavProfile(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return;
+    let mounted = true;
 
     const refreshCounts = async () => {
       try {
@@ -719,6 +744,25 @@ const Navbar = () => {
       window.removeEventListener("notifications:updated", refreshCounts);
     };
   }, [location.pathname, role]);
+
+  useEffect(() => {
+    const token = getToken();
+    if (!token) return;
+    let mounted = true;
+    api
+      .get("/general/profile")
+      .then((res) => {
+        if (!mounted) return;
+        const data = res.data?.data || res.data?.profile || res.data;
+        if (data && typeof data === "object") {
+          setNavProfile(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [location.pathname]);
 
   useEffect(() => {
     const token = getToken();
@@ -952,54 +996,18 @@ const Navbar = () => {
 
 
 
-  const handleLogout = () => {
-
+  const handleLogout = async () => {
     try {
-
-      // Session
-
-      sessionStorage.removeItem("user");
-
-      sessionStorage.removeItem("token");
-
-      sessionStorage.removeItem("accessToken");
-
-
-
-      // Local storage fallback
-
-      localStorage.removeItem("user");
-
-      localStorage.removeItem("token");
-
+      clearSession();
       localStorage.removeItem("accessToken");
-
-
-
+      sessionStorage.removeItem("accessToken");
+      await api.post("/auth/logout").catch(() => {});
       setProfileOpen(false);
-
-
-
-      navigate("/login", {
-
-        replace: true,
-
-      });
-
+      navigate("/", { replace: true });
     } catch (error) {
-
       console.error("Logout error:", error);
-
-
-
-      navigate("/login", {
-
-        replace: true,
-
-      });
-
+      navigate("/", { replace: true });
     }
-
   };
 
 
@@ -1360,9 +1368,13 @@ const Navbar = () => {
 
               <img
 
-                src={Profile}
+                src={navProfile?.profilePic || user?.profilePic || user?.photo || Profile}
 
                 alt="Profile"
+
+                onError={(e) => {
+                  e.currentTarget.src = Profile;
+                }}
 
               />
 
@@ -1492,9 +1504,13 @@ const Navbar = () => {
 
                   <img
 
-                    src={Profile}
+                    src={navProfile?.profilePic || user?.profilePic || user?.photo || Profile}
 
                     alt="Profile"
+
+                    onError={(e) => {
+                      e.currentTarget.src = Profile;
+                    }}
 
                   />
 

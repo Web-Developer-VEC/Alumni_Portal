@@ -8,14 +8,10 @@ import alumniprofile from "../../models/alumniprofile.js";
  * Supports optional status query (?status=PENDING | APPROVED | REJECTED | ALL).
  * Defaults to PENDING.
  */
-export const getPendingAlumni = async (req: Request, res: Response): Promise<void> => {
+export const getPendingAlumni = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const statusQuery = ((req.query.status as string) || "PENDING").toUpperCase();
-
-    const userFilter: any = { role: "ALUMNI" };
-    if (statusQuery !== "ALL") {
-      userFilter.status = statusQuery;
-    }
+    // Only list unapproved (PENDING) alumni for approval
+    const userFilter: any = { role: "ALUMNI", status: "PENDING" };
 
     const users = await User.find(userFilter).sort({ createdAt: -1 }).lean();
     const emails = users.map((u) => u.email).filter(Boolean);
@@ -84,12 +80,15 @@ export const getPendingAlumni = async (req: Request, res: Response): Promise<voi
       };
     });
 
-    // Handle any standalone alumniprofiles not matched to a User (if any exist)
-    const userEmails = new Set(users.map((u) => u.email.toLowerCase().trim()));
-    if (statusQuery === "PENDING" || statusQuery === "ALL") {
+    // Handle any standalone alumniprofiles that have NO User record at all
+    const allUsers = await User.find().select("email").lean();
+    const allUserEmails = allUsers
+      .map((u) => u.email?.toLowerCase().trim())
+      .filter((e): e is string => Boolean(e));
+    {
       const orphanProfiles = await alumniprofile
         .find({
-          email: { $nin: Array.from(userEmails) },
+          email: { $nin: allUserEmails },
         })
         .lean();
 

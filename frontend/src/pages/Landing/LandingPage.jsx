@@ -26,6 +26,7 @@ const s = (...classes) => {
 };
 import vecLogo from "../../assets/VEC_Logo.png";
 import { getLandingData } from "../../api/landing";
+import { getToken, getRole, getUser } from "../../api/session";
 import {
   Users,
   GraduationCap,
@@ -790,6 +791,15 @@ const fallbackEvents = [
 
 function LandingPage() {
   const navigate = useNavigate();
+  const isLoggedIn = Boolean(getToken());
+  const sessionUser = getUser();
+  const userRole = String(getRole() || sessionUser?.role || "STUDENT").toUpperCase();
+  const dashboardPath =
+    userRole === "ADMIN"
+      ? "/admin"
+      : userRole === "ALUMNI"
+        ? "/alumni"
+        : "/student";
 
   const [isLoading, setIsLoading] = useState(true);
 
@@ -801,9 +811,9 @@ function LandingPage() {
     departmentsCount: 20,
     eventsCount: 50,
   });
-  const [heroAlumni, setHeroAlumni] = useState(heroAlumniStack);
-  const [showcaseAlumni, setShowcaseAlumni] = useState(fallbackShowcaseAlumni);
-  const [events, setEvents] = useState(fallbackEvents);
+  const [heroAlumni, setHeroAlumni] = useState([]);
+  const [showcaseAlumni, setShowcaseAlumni] = useState([]);
+  const [events, setEvents] = useState([]);
 
   useEffect(() => {
     let isMounted = true;
@@ -991,96 +1001,126 @@ function LandingPage() {
         {/* ---------- ACTION BUTTONS ---------- */}
 
         <div className={s("lp-navbar__actions")}>
-          {/* LOGIN */}
-
-          <button
-            type="button"
-            className={s("lp-navbar__login-btn")}
-            onClick={() => navigate("/login")}
-            aria-label="Log in"
-          >
-            <span className={s("lp-navbar__icon-solid")} aria-hidden="true">
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
+          {isLoggedIn ? (
+            <>
+              <button
+                type="button"
+                className={s("lp-navbar__login-btn")}
+                onClick={() => navigate(dashboardPath)}
+                aria-label="Go to Dashboard"
               >
-                <path
-                  d="M8 4H5.5C4.67 4 4 4.67 4 5.5V14.5C4 15.33 4.67 16 5.5 16H8"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+                <span className={s("lp-navbar__icon-solid")} aria-hidden="true">
+                  <ArrowRight size={16} />
+                </span>
+                <span className={s("lp-navbar__btn-label")}>Dashboard</span>
+              </button>
 
-                <path
-                  d="M12 13L16 10L12 7"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-
-                <path
-                  d="M16 10H8"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-
-            <span className={s("lp-navbar__btn-label")}>Log in</span>
-          </button>
-
-          {/* REGISTER */}
-
-          <button
-            type="button"
-            className={s("lp-navbar__register-btn")}
-            onClick={() => navigate("/register")}
-            aria-label="Register"
-          >
-            <span className={s("lp-navbar__icon-glass")} aria-hidden="true">
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
+              <button
+                type="button"
+                className={s("lp-navbar__register-btn")}
+                onClick={() => navigate(`${dashboardPath}/profile`)}
+                aria-label="My Profile"
               >
-                <circle
-                  cx="8"
-                  cy="7"
-                  r="2.8"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                />
+                <span className={s("lp-navbar__icon-glass")} aria-hidden="true">
+                  <Users size={16} />
+                </span>
+                <span className={s("lp-navbar__btn-label")}>Profile</span>
+              </button>
+            </>
+          ) : (
+            <>
+              {/* LOGIN */}
 
-                <path
-                  d="M3.5 16C3.5 13 5.6 11.3 8 11.3C10.4 11.3 12.5 13 12.5 16"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
+              <button
+                type="button"
+                className={s("lp-navbar__login-btn")}
+                onClick={() => navigate("/login")}
+                aria-label="Log in"
+              >
+                <span className={s("lp-navbar__icon-solid")} aria-hidden="true">
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M8 4H5.5C4.67 4 4 4.67 4 5.5V14.5C4 15.33 4.67 16 5.5 16H8"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
 
-                <path
-                  d="M15.5 6.5V11"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
+                    <path
+                      d="M12 13L16 10L12 7"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
 
-                <path
-                  d="M13.3 8.75H17.7"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
+                    <path
+                      d="M16 10H8"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
 
-            <span className={s("lp-navbar__btn-label")}>Register</span>
-          </button>
+                <span className={s("lp-navbar__btn-label")}>Log in</span>
+              </button>
+
+              {/* REGISTER */}
+
+              <button
+                type="button"
+                className={s("lp-navbar__register-btn")}
+                onClick={() => navigate("/register")}
+                aria-label="Register"
+              >
+                <span className={s("lp-navbar__icon-glass")} aria-hidden="true">
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <circle
+                      cx="8"
+                      cy="7"
+                      r="2.8"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    />
+
+                    <path
+                      d="M3.5 16C3.5 13 5.6 11.3 8 11.3C10.4 11.3 12.5 13 12.5 16"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+
+                    <path
+                      d="M15.5 6.5V11"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+
+                    <path
+                      d="M13.3 8.75H17.7"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
+
+                <span className={s("lp-navbar__btn-label")}>Register</span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* ---------- SCROLL PROGRESS (ATTACHED DIRECTLY TO HEADER) ---------- */}
@@ -1148,9 +1188,9 @@ function LandingPage() {
             <button
               className={s("hero-primary")}
               type="button"
-              onClick={() => navigate("/register")}
+              onClick={() => navigate(isLoggedIn ? dashboardPath : "/register")}
             >
-              JOIN THE ALUMNI NETWORK
+              {isLoggedIn ? "GO TO DASHBOARD" : "JOIN THE ALUMNI NETWORK"}
               <span className={s("btn-arrow")}>
                 <ArrowRight size={18} />
               </span>

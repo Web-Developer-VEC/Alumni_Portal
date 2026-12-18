@@ -7,6 +7,7 @@ import {
   rejectMessageRequest,
   blockConversation,
   unblockConversation,
+  toggleArchiveConversation,
   getConversations,
   getMessageRequests,
   getMessages,
@@ -29,6 +30,7 @@ router.patch("/:conversationId/accept", acceptMessageRequest);
 router.patch("/:conversationId/reject", rejectMessageRequest);
 router.patch("/:conversationId/block", blockConversation);
 router.patch("/:conversationId/unblock", unblockConversation);
+router.patch("/:conversationId/archive", toggleArchiveConversation);
 router.patch("/:messageId/react", toggleReaction);
 router.patch("/:messageId", editMessage);
 router.delete("/:messageId", deleteMessage);

@@ -79,6 +79,11 @@ export const unblockConversationApi = async (conversationId) => {
   return res.data;
 };
 
+export const toggleArchiveApi = async (conversationId) => {
+  const res = await api.patch(`/messages/${conversationId}/archive`);
+  return res.data;
+};
+
 export const toggleReactionApi = async (messageId, emoji) => {
   const res = await api.patch(`/messages/${messageId}/react`, { emoji });
   return res.data;

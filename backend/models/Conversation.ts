@@ -7,6 +7,7 @@ export interface IConversation extends Document {
   recipient: Types.ObjectId;
   status: "PENDING" | "ACCEPTED" | "REJECTED" | "BLOCKED";
   blockedBy?: Types.ObjectId | null;
+  archivedBy?: Types.ObjectId[];
   requestMessageCount: number;
   acceptedAt?: Date;
   lastMessageText?: string;
@@ -29,6 +30,7 @@ const conversationSchema = new Schema<IConversation>(
       default: "PENDING",
     },
     blockedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    archivedBy: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
     requestMessageCount: { type: Number, default: 0 },
     acceptedAt: { type: Date },
     lastMessageText: { type: String, default: "" },

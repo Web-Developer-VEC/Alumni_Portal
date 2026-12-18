@@ -200,8 +200,30 @@ export const getAlumniById = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const alumni = await alumniprofile.findById(id);
-    if (!alumni) {
+    let alumni: any = await alumniprofile.findById(id).lean();
+    let matchedUser: any = null;
+
+    if (alumni) {
+      const emailKey = (alumni.email || "").toLowerCase().trim();
+      if (emailKey) {
+        matchedUser = await User.findOne({
+          email: { $in: [alumni.email, emailKey] },
+        })
+          .select("-password")
+          .lean();
+      }
+    } else {
+      // Also support looking up by User._id (e.g., from Post author or Messages)
+      matchedUser = await User.findById(id).select("-password").lean();
+      if (matchedUser?.email) {
+        const emailKey = matchedUser.email.toLowerCase().trim();
+        alumni = await alumniprofile
+          .findOne({ email: { $in: [matchedUser.email, emailKey] } })
+          .lean();
+      }
+    }
+
+    if (!alumni && !matchedUser) {
       res.status(404).json({
         success: false,
         message: "Alumni not found",
@@ -209,10 +231,83 @@ export const getAlumniById = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
+    const viewerId = extractOptionalUserId(req.headers.authorization);
+    const viewerSavedIds = new Set<string>();
+    if (viewerId) {
+      const viewer = await User.findById(viewerId).select("savedPosts").lean();
+      for (const sid of viewer?.savedPosts || []) {
+        viewerSavedIds.add(sid.toString());
+      }
+    }
+
+    const authorId = matchedUser?._id;
+    const rawPosts = authorId
+      ? await Post.find({ author: authorId })
+          .sort({ createdAt: -1 })
+          .populate("author", "name displayName email profilePic")
+          .populate("comments.user", "name displayName username profilePic")
+          .lean()
+      : [];
+
+    const posts = rawPosts.map((p: any) => ({
+      ...p,
+      id: p._id?.toString(),
+      isLiked: Boolean(
+        viewerId &&
+          Array.isArray(p.likedBy) &&
+          p.likedBy.some((uid: any) => uid.toString() === viewerId)
+      ),
+      isSaved: viewerSavedIds.has(p._id?.toString()),
+    }));
+
+    const batch = alumni?.batch || "";
+    let workExperience = "";
+    if (batch) {
+      const years = batch.match(/\d{4}/g);
+      if (years && years.length > 0) {
+        const passout = parseInt(years[years.length - 1], 10);
+        const diff = new Date().getFullYear() - passout;
+        if (diff <= 1) workExperience = "0-1 Years";
+        else if (diff <= 3) workExperience = "1-3 Years";
+        else if (diff <= 5) workExperience = "3-5 Years";
+        else if (diff <= 10) workExperience = "5-10 Years";
+        else workExperience = "10+ Years";
+      }
+    }
+
+    const enriched = {
+      ...(alumni || {}),
+      id: alumni?._id?.toString() || matchedUser?._id?.toString(),
+      _id: alumni?._id?.toString() || matchedUser?._id?.toString(),
+      userId: matchedUser?._id?.toString() || "",
+      email: alumni?.email || matchedUser?.email || "",
+      fullName:
+        alumni?.fullName ||
+        matchedUser?.displayName ||
+        matchedUser?.name ||
+        "Alumni Member",
+      name:
+        alumni?.fullName ||
+        matchedUser?.displayName ||
+        matchedUser?.name ||
+        "Alumni Member",
+      role: matchedUser?.role || "ALUMNI",
+      status: matchedUser?.status || "APPROVED",
+      verified: matchedUser ? matchedUser.status === "APPROVED" : true,
+      profilePhoto: alumni?.profilePic || matchedUser?.profilePic || "",
+      profilePic: alumni?.profilePic || matchedUser?.profilePic || "",
+      location:
+        alumni?.workLocation || alumni?.city || alumni?.state || "Chennai",
+      phone: alumni?.mobileNumber || "",
+      linkedIn: alumni?.linkedInUrl || "",
+      workExperience,
+    };
+
     res.status(200).json({
       success: true,
       message: "Alumni details fetched successfully",
-      data: alumni,
+      data: enriched,
+      posts,
     });
   } catch (error) {
     console.error("getAlumniById Error:", error);

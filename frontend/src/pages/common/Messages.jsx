@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { io } from "socket.io-client";
+import api from "../../api/api";
 import { getUser, getRole, getToken } from "../../api/session";
 import {
     fetchConversations,
@@ -37,6 +38,7 @@ import {
     rejectMessageRequestApi,
     blockConversationApi,
     unblockConversationApi,
+    toggleArchiveApi,
     toggleReactionApi,
     editMessageApi,
     deleteMessageApi,
@@ -616,7 +618,7 @@ const mapApiConversation = (conv, myId) => {
         lastMessageAt:
             conv.lastMessageAt || conv.updatedAt || new Date().toISOString(),
         unreadCount: conv.unreadCount || 0,
-        isArchived: false,
+        isArchived: Boolean(conv.isArchived),
         messagingStatus:
             conv.status === "ACCEPTED"
                 ? "unrestricted"
@@ -648,6 +650,7 @@ const Messages = () => {
     const [conversations, setConversations] = useState([]);
     const [messagesByConv, setMessagesByConv] = useState({});
     const [eligibleUsers, setEligibleUsers] = useState([]);
+    const [portalPosts, setPortalPosts] = useState([]);
     const [convFilter, setConvFilter] = useState("all");
     const [convSearch, setConvSearch] = useState("");
 
@@ -747,25 +750,79 @@ const Messages = () => {
         let mounted = true;
         const loadInitial = async () => {
             try {
-                const [convRes, usersRes] = await Promise.all([
+                const [convRes, usersRes, postsRes] = await Promise.all([
                     fetchConversations("all"),
                     fetchEligibleUsers(),
+                    api.get("/posts/feed", { params: { mode: "latest", page: 1, limit: 20 } }).catch(() => ({ data: { posts: [] } })),
                 ]);
                 if (!mounted) return;
+                const mappedPosts = (postsRes?.data?.posts || []).map((p) => ({
+                    id: p._id,
+                    title: p.role || p.title || "Opportunity",
+                    company: p.company || "",
+                    location: p.location || "",
+                    type: p.type || "",
+                    package: p.package || "",
+                    eligibility: p.eligibility || "",
+                    content: p.content || "",
+                    fileUrls: p.fileUrls || [],
+                    author: {
+                        name: p.author?.displayName || p.author?.name || "Alumni",
+                    },
+                }));
+                setPortalPosts(mappedPosts);
                 const mappedConvs = (convRes.conversations || []).map((c) =>
                     mapApiConversation(c, myId)
                 );
-                setConversations(mappedConvs);
-                const requestedConvId = new URLSearchParams(
-                    window.location.search
-                ).get("conversationId");
+                const params = new URLSearchParams(window.location.search);
+                const requestedConvId = params.get("conversationId");
+                const requestedUserId = params.get("userId");
+
                 if (
                     requestedConvId &&
                     mappedConvs.some((c) => c.id === requestedConvId)
                 ) {
+                    setConversations(mappedConvs);
                     setActiveConvId(requestedConvId);
-                } else if (mappedConvs.length > 0) {
-                    setActiveConvId((prev) => prev || mappedConvs[0].id);
+                } else if (requestedUserId && requestedUserId !== myId) {
+                    const existingWithUser = mappedConvs.find(
+                        (c) => c.participant?.id === requestedUserId
+                    );
+                    if (existingWithUser) {
+                        setConversations(mappedConvs);
+                        setActiveConvId(existingWithUser.id);
+                    } else {
+                        const targetUser = mappedUsers.find(
+                            (u) => u.id === requestedUserId
+                        );
+                        if (targetUser && canMessageRole(currentRole, targetUser.role)) {
+                            const draftConv = {
+                                id: `draft_${targetUser.id}`,
+                                participant: targetUser,
+                                initiatorId: myId,
+                                recipientId: targetUser.id,
+                                status: "PENDING",
+                                lastMessageText: "",
+                                lastMessageType: "text",
+                                lastMessageAt: new Date().toISOString(),
+                                unreadCount: 0,
+                                isArchived: false,
+                                messagingStatus: "initial",
+                                initialLimit: INITIAL_LIMIT,
+                                participantMessageCounts: { [myId]: 0, [targetUser.id]: 0 },
+                            };
+                            setConversations([draftConv, ...mappedConvs]);
+                            setMessagesByConv((prev) => ({ ...prev, [draftConv.id]: [] }));
+                            setActiveConvId(draftConv.id);
+                        } else {
+                            setConversations(mappedConvs);
+                        }
+                    }
+                } else {
+                    setConversations(mappedConvs);
+                    if (mappedConvs.length > 0) {
+                        setActiveConvId((prev) => prev || mappedConvs[0].id);
+                    }
                 }
                 const mappedUsers = (usersRes.users || []).map((u) => ({
                     id: u._id || u.id,
@@ -1370,19 +1427,26 @@ const Messages = () => {
         }
     };
 
-    const handleToggleArchive = () => {
-        if (!activeConv) return;
-        const nextArchived = !activeConv.isArchived;
-        setConversations((prev) =>
-            prev.map((c) =>
-                c.id === activeConv.id ? { ...c, isArchived: nextArchived } : c
-            )
-        );
-        toast.success(
-            nextArchived ? "Conversation archived." : "Conversation restored."
-        );
+    const handleToggleArchive = async () => {
+        if (!activeConv || String(activeConv.id).startsWith("draft_")) return;
         setShowMoreMenu(false);
-        setActiveConvId(null);
+        try {
+            const res = await toggleArchiveApi(activeConv.id);
+            const nextArchived = Boolean(res.isArchived);
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === activeConv.id ? { ...c, isArchived: nextArchived } : c
+                )
+            );
+            toast.success(
+                nextArchived ? "Conversation archived." : "Conversation restored."
+            );
+            setActiveConvId(null);
+        } catch (err) {
+            toast.error(
+                err.response?.data?.message || "Failed to update archive status."
+            );
+        }
     };
 
     const handleReact = async (messageId, emoji) => {
@@ -1427,15 +1491,16 @@ const Messages = () => {
     const pickerItems = useMemo(() => {
         const q = pickerQuery.trim().toLowerCase();
         if (modalType === "post") {
-            if (!q) return DUMMY_POSTS;
-            return DUMMY_POSTS.filter(
+            const sourcePosts = portalPosts;
+            if (!q) return sourcePosts;
+            return sourcePosts.filter(
                 (p) =>
-                    p.title.toLowerCase().includes(q) ||
-                    p.company.toLowerCase().includes(q) ||
-                    p.content.toLowerCase().includes(q)
+                    (p.title || "").toLowerCase().includes(q) ||
+                    (p.company || "").toLowerCase().includes(q) ||
+                    (p.content || "").toLowerCase().includes(q)
             );
         }
-        const sourceUsers = (eligibleUsers.length > 0 ? eligibleUsers : DUMMY_USERS).filter(
+        const sourceUsers = eligibleUsers.filter(
             (u) => u.id !== myId
         );
         const eligible =
@@ -2244,17 +2309,41 @@ const Messages = () => {
                                                                                     .title
                                                                             }
                                                                         </p>
-                                                                        <p
-                                                                            className={
-                                                                                styles.sharedCardExcerpt
-                                                                            }
-                                                                        >
-                                                                            {
-                                                                                msg
-                                                                                    .sharedPost
-                                                                                    .content
-                                                                            }
-                                                                        </p>
+                                                                        {(msg.sharedPost.company ||
+                                                                            msg.sharedPost.location ||
+                                                                            msg.sharedPost.type ||
+                                                                            msg.sharedPost.package) && (
+                                                                            <p
+                                                                                style={{
+                                                                                    margin: "2px 0 6px",
+                                                                                    fontSize: "12px",
+                                                                                    fontWeight: 600,
+                                                                                    color: "#4b5563",
+                                                                                }}
+                                                                            >
+                                                                                {[
+                                                                                    msg.sharedPost.company,
+                                                                                    msg.sharedPost.location,
+                                                                                    msg.sharedPost.type,
+                                                                                    msg.sharedPost.package,
+                                                                                ]
+                                                                                    .filter(Boolean)
+                                                                                    .join(" • ")}
+                                                                            </p>
+                                                                        )}
+                                                                        {msg.sharedPost.content && (
+                                                                            <p
+                                                                                className={
+                                                                                    styles.sharedCardExcerpt
+                                                                                }
+                                                                            >
+                                                                                {
+                                                                                    msg
+                                                                                        .sharedPost
+                                                                                        .content
+                                                                                }
+                                                                            </p>
+                                                                        )}
                                                                         {msg
                                                                             .sharedPost
                                                                             .fileUrls?.[0] && (
@@ -2277,7 +2366,11 @@ const Messages = () => {
                                                                             }
                                                                             onClick={() =>
                                                                                 navigate(
-                                                                                    basePath
+                                                                                    `${basePath}${
+                                                                                        msg.sharedPost?.id
+                                                                                            ? `#job-${msg.sharedPost.id}`
+                                                                                            : ""
+                                                                                    }`
                                                                                 )
                                                                             }
                                                                         >
@@ -2315,16 +2408,16 @@ const Messages = () => {
                                                                                     }
                                                                                 </strong>
                                                                                 <span>
-                                                                                    {
-                                                                                        msg
-                                                                                            .sharedProfile
-                                                                                            .role
-                                                                                    }
-                                                                                    {msg
-                                                                                        .sharedProfile
-                                                                                        .department
-                                                                                        ? ` • ${msg.sharedProfile.department}`
-                                                                                        : ""}
+                                                                                    {[
+                                                                                        msg.sharedProfile.role,
+                                                                                        msg.sharedProfile.department,
+                                                                                        msg.sharedProfile.batch,
+                                                                                        msg.sharedProfile.designation && msg.sharedProfile.company
+                                                                                            ? `${msg.sharedProfile.designation} @ ${msg.sharedProfile.company}`
+                                                                                            : msg.sharedProfile.company || msg.sharedProfile.designation,
+                                                                                    ]
+                                                                                        .filter(Boolean)
+                                                                                        .join(" • ")}
                                                                                 </span>
                                                                             </div>
                                                                         </div>

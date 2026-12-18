@@ -1554,7 +1554,7 @@ function CommentText({ text }) {
   );
 }
 
-function JobCard({ job, conversations, onReport, showToast }) {
+function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
   const currentUser = getUser();
   const myId = currentUser?.id || currentUser?._id;
   const isAdmin =
@@ -1765,15 +1765,27 @@ function JobCard({ job, conversations, onReport, showToast }) {
                 />{" "}
                 Bookmark
               </button>
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
-                  setReportOpen(true);
-                }}
-                className={cx(styles.menuItem, styles.menuItemDanger)}
-              >
-                <Icon name="flag" className={styles.icon18} /> Report Post
-              </button>
+              {onDeletePost ? (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDeletePost(job.id);
+                  }}
+                  className={cx(styles.menuItem, styles.menuItemDanger)}
+                >
+                  <Icon name="close" className={styles.icon18} /> Delete Post
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setReportOpen(true);
+                  }}
+                  className={cx(styles.menuItem, styles.menuItemDanger)}
+                >
+                  <Icon name="flag" className={styles.icon18} /> Report Post
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -2152,8 +2164,14 @@ function JobCard({ job, conversations, onReport, showToast }) {
                 messageType: "sharedPost",
                 sharedPost: {
                   id: sharedJob.id,
-                  title: sharedJob.role,
-                  company: sharedJob.company,
+                  title: sharedJob.role || sharedJob.company,
+                  company: sharedJob.company || "",
+                  location: sharedJob.location || "",
+                  type: sharedJob.type || "",
+                  package: sharedJob.package || "",
+                  eligibility: sharedJob.eligibility || "",
+                  content: sharedJob.description || "",
+                  fileUrls: sharedJob.images || [],
                   author: { name: sharedJob.alumni?.name || "Alumni" },
                 },
               });
@@ -2666,7 +2684,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
         setLoadedConversations(mapped);
       })
       .catch(() => {});
-  }, [conversations]);
+  }, [conversations.length]);
 
   const effectiveConversations =
     conversations.length > 0 ? conversations : loadedConversations;
@@ -3064,4 +3082,4 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
   );
 }
 
-export { FontStyles, JobCard, usePosts, useToast, absUrl, initials };
+export { FontStyles, JobCard, mapPostToJob, usePosts, useToast, absUrl, initials };

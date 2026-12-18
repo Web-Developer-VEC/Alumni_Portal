@@ -266,13 +266,26 @@ export const login = async (
       role: user.role,
     };
 
-    const token = jwt.sign(
-      payload,
-      process.env.JWT_SECRET || "alumni_portal_jwt_secret",
-      {
-        expiresIn: "7d",
-      },
+    const jwtSecret = process.env.JWT_SECRET || "alumni_portal_jwt_secret";
+    const refreshSecret =
+      process.env.JWT_REFRESH_SECRET || `${jwtSecret}_refresh`;
+
+    const token = jwt.sign(payload, jwtSecret, {
+      expiresIn: "1h",
+    });
+
+    const refreshToken = jwt.sign(
+      { id: payload.id, role: payload.role, email: payload.email },
+      refreshSecret,
+      { expiresIn: "30d" },
     );
+
+    res.cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: false,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
 
     // Existing session
     req.session.token = token;
@@ -289,6 +302,7 @@ export const login = async (
       success: true,
       message: "Login successful.",
       token,
+      refreshToken,
       user: {
         id: payload.id,
         displayName: payload.displayName,
@@ -305,4 +319,81 @@ export const login = async (
       message: "An unexpected error occurred during login.",
     });
   }
+};
+
+export const refreshAccessToken = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    const cookieHeader = req.headers.cookie || "";
+    const cookieMatch = cookieHeader
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith("refreshToken="));
+    const cookieToken = cookieMatch
+      ? decodeURIComponent(cookieMatch.split("=").slice(1).join("="))
+      : undefined;
+
+    const incomingRefresh = req.body?.refreshToken || cookieToken;
+    if (!incomingRefresh || typeof incomingRefresh !== "string") {
+      res.status(401).json({ success: false, message: "Refresh token missing" });
+      return;
+    }
+
+    const jwtSecret = process.env.JWT_SECRET || "alumni_portal_jwt_secret";
+    const refreshSecret =
+      process.env.JWT_REFRESH_SECRET || `${jwtSecret}_refresh`;
+
+    const decoded = jwt.verify(incomingRefresh, refreshSecret) as {
+      id?: string;
+    };
+    if (!decoded?.id) {
+      res.status(401).json({ success: false, message: "Invalid refresh token" });
+      return;
+    }
+
+    const user = await User.findById(decoded.id).select("-password");
+    if (!user || user.isActive === false) {
+      res.status(401).json({ success: false, message: "Account unavailable" });
+      return;
+    }
+
+    const payload = {
+      id: user._id.toString(),
+      displayName: user.displayName,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+    };
+
+    const newAccessToken = jwt.sign(payload, jwtSecret, { expiresIn: "1h" });
+    const newRefreshToken = jwt.sign(
+      { id: payload.id, role: payload.role, email: payload.email },
+      refreshSecret,
+      { expiresIn: "30d" },
+    );
+
+    res.cookie("refreshToken", newRefreshToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: false,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
+    res.status(200).json({
+      success: true,
+      token: newAccessToken,
+      refreshToken: newRefreshToken,
+      user: payload,
+    });
+  } catch {
+    res.status(401).json({ success: false, message: "Refresh token expired or invalid" });
+  }
+};
+
+export const logoutUser = (req: Request, res: Response): void => {
+  res.clearCookie("refreshToken");
+  req.session?.destroy(() => {});
+  res.status(200).json({ success: true, message: "Logged out" });
 };
