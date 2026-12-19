@@ -1,0 +1,344 @@
+:root {
+  --pc-bg: #faf7f5;
+  --pc-surface: #ffffff;
+  --pc-cream: #faf7f5;
+  --pc-ink: #2b1d19;
+  --pc-muted: #7b665f;
+  --pc-border: #eadfd9;
+  --pc-maroon: #800000;
+  --pc-gold: #f5b301;
+  --pc-gold-ink: #2f1414;
+  --pc-green: #1f9d55;
+  --pc-shadow: 0 10px 30px rgba(128, 0, 0, 0.07);
+}
+
+:root[data-theme="dark"] {
+  --pc-bg: #1a1113;
+  --pc-surface: #251a1d;
+  --pc-cream: #33252a;
+  --pc-ink: #f4e9e6;
+  --pc-muted: #b5a29e;
+  --pc-border: #3a2a2e;
+  --pc-maroon: #f0889a;
+  --pc-gold: #f5b301;
+  --pc-gold-ink: #2f1414;
+  --pc-green: #1f9d55;
+  --pc-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.pc-card {
+  width: 100%;
+  max-width: 100%;
+  background: var(--pc-surface);
+  border: 1px solid var(--pc-border);
+  border-radius: 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: calc(100vh - 96px);
+  scrollbar-width: thin;
+  scrollbar-color: #d6c5bd transparent;
+  box-shadow: var(--pc-shadow);
+  color: var(--pc-ink);
+  font-family: "Poppins", system-ui, -apple-system, sans-serif;
+  position: sticky;
+  top: 76px;
+  align-self: start;
+}
+
+.pc-card *,
+.pc-card *::before,
+.pc-card *::after {
+  box-sizing: border-box;
+}
+
+@media (max-width: 880px) {
+  .pc-card {
+    width: 100%;
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+.pc-banner {
+  height: 84px;
+  background: var(--pc-cream);
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.pc-body {
+  padding: 0 22px 22px;
+}
+
+.pc-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: -52px;
+}
+
+.pc-avatar-wrap {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  border: 4px solid var(--pc-gold);
+  box-shadow: 0 0 0 5px var(--pc-surface);
+  background: var(--pc-maroon);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.pc-avatar-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pc-avatar-img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.pc-avatar-initials {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  line-height: 1;
+}
+
+.pc-verified-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--pc-green);
+  border: 3px solid var(--pc-surface);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+
+.pc-name {
+  margin: 14px 0 0;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--pc-ink);
+}
+
+.pc-role {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--pc-maroon);
+}
+
+.pc-company-sub {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--pc-muted);
+}
+
+.pc-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pc-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--pc-cream);
+  border: 1px solid var(--pc-border);
+  color: var(--pc-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.pc-posts-row {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--pc-cream);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.pc-posts-label {
+  color: var(--pc-ink);
+  font-weight: 600;
+}
+
+.pc-posts-count {
+  color: var(--pc-maroon);
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.pc-details {
+  margin-top: 10px;
+}
+
+.pc-detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.pc-detail-row:last-child {
+  border-bottom: 0;
+}
+
+.pc-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--pc-cream);
+  color: var(--pc-maroon);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pc-detail-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.pc-detail-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pc-muted);
+  line-height: 1.3;
+}
+
+.pc-detail-value {
+  display: block;
+  margin-top: 1px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--pc-ink);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pc-email-link {
+  display: inline-block;
+  margin-top: 1px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--pc-maroon);
+  text-decoration: none;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pc-email-link:hover {
+  text-decoration: underline;
+}
+
+.pc-skills {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--pc-border);
+}
+
+.pc-skills-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pc-muted);
+  margin-bottom: 8px;
+}
+
+.pc-skills-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pc-skill-chip {
+  padding: 4px 10px;
+  border: 1px solid #eadfd9;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pc-maroon);
+  background: #fbf3e4;
+  line-height: 1.35;
+}
+
+.pc-actions {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.pc-btn-gold {
+  background: var(--pc-gold);
+  border: 1.5px solid var(--pc-gold);
+  color: var(--pc-gold-ink);
+}
+
+.pc-btn-maroon-outline {
+  background: transparent;
+  border: 1.5px solid var(--pc-maroon);
+  color: var(--pc-maroon);
+}
+
+.pc-btn:hover {
+  filter: brightness(0.96);
+}
+
+.pc-btn:focus-visible,
+.pc-email-link:focus-visible {
+  outline: 3px solid var(--pc-gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-btn {
+    transition: none;
+  }
+}

@@ -1,6 +1,7 @@
 import React, {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useCallback,
@@ -30,7 +31,7 @@ import socialInstagram from "../../assets/social-instagram.png";
 import socialX from "../../assets/social-x.png";
 import socialFacebook from "../../assets/social-facebook.jpg";
 import googlePlayIcon from "../../assets/google-play.png";
-import { getLandingData } from "../../api/landing";
+import { getLandingData, getCachedLandingData } from "../../api/landing";
 import { getToken, getRole, getUser } from "../../api/session";
 import {
   Users,
@@ -184,6 +185,14 @@ function useReveal(threshold = 0.18) {
       ? "0px 0px 20px 0px"
       : "0px 0px -60px 0px";
 
+    const checkInView = () => {
+      const rect = node.getBoundingClientRect();
+      if (rect.top < window.innerHeight && rect.bottom > 0) {
+        setVisible(true);
+        observer.unobserve(node);
+      }
+    };
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -198,8 +207,13 @@ function useReveal(threshold = 0.18) {
     );
 
     observer.observe(node);
+    checkInView();
+    document.addEventListener("visibilitychange", checkInView);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", checkInView);
+    };
   }, [threshold]);
 
   return [ref, visible];
@@ -432,11 +446,12 @@ function Stat({ target, suffix, label }) {
    COMPONENT: HeroCardStack
 ========================================================= */
 
-function HeroCardStack({ items = [], interval = 2600 }) {
+function HeroCardStack({ items = [], interval = 2600, loading = false }) {
   const [active, setActive] = useState(0);
 
   useEffect(() => {
     if (!items || items.length === 0) return;
+    setActive(0);
 
     const prefersReduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
@@ -445,23 +460,47 @@ function HeroCardStack({ items = [], interval = 2600 }) {
     if (prefersReduced) return;
 
     const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       setActive((prev) => (prev + 1) % items.length);
     }, interval);
 
     return () => clearInterval(id);
   }, [items?.length, interval]);
 
-  if (!items || items.length === 0) return null;
+  if (!items || items.length === 0) {
+    if (!loading) return null;
+    return (
+      <div className={s("hero-carousel")} aria-hidden="true">
+        <div className={s("hero-carousel-stage")}>
+          <div
+            className={s("hero-carousel-card is-front")}
+            style={{
+              "--rel": 0,
+              "--dist": 0,
+              background: "linear-gradient(135deg, #f3ebe6 0%, #e7dcd5 100%)",
+            }}
+          />
+        </div>
+        <div className={s("hero-carousel-label")}>
+          <strong>Loading alumni...</strong>
+          <div className={s("hero-carousel-label-meta")}>
+            <span>VEC Alumni Network</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const count = items.length;
-  const front = items[active] || items[0] || {};
+  const safeActive = ((active % count) + count) % count;
+  const front = items[safeActive] || items[0] || {};
 
   return (
     <div className={s("hero-carousel")}>
       <div className={s("hero-carousel-stage")} aria-hidden="true">
         {items.map((person, i) => {
           // position relative to the active card, wrapped into shortest signed distance
-          let rel = i - active;
+          let rel = i - safeActive;
           if (rel > count / 2) rel -= count;
           if (rel < -count / 2) rel += count;
 
@@ -479,7 +518,7 @@ function HeroCardStack({ items = [], interval = 2600 }) {
               style={cardStyle}
               key={person.id || i}
             >
-              <img src={person.image} alt={person.name} loading="lazy" />
+              <img src={person.image} alt={person.name} />
             </div>
           );
         })}
@@ -505,7 +544,7 @@ function AlumniRollingCard({ image, name, role }) {
   return (
     <article className={s("alumni-rolling-card")}>
       <div className={s("alumni-photo-wrapper")}>
-        <img src={image} alt={name} className={s("alumni-photo")} loading="lazy" />
+        <img src={image} alt={name} className={s("alumni-photo")} />
 
         <span className={s("alumni-live-dot")}></span>
       </div>
@@ -806,19 +845,29 @@ function LandingPage() {
         ? "/alumni"
         : "/student";
 
+  const cachedLanding = useMemo(() => getCachedLandingData(), []);
   const [isLoading, setIsLoading] = useState(true);
+  const [landingLoading, setLandingLoading] = useState(!cachedLanding);
 
-  // Dynamic Landing Page State from Backend
-  const [stats, setStats] = useState({
-    yearsOfExcellence: 25,
-    alumniCount: 10,
-    alumniSuffix: "K+",
-    departmentsCount: 20,
-    eventsCount: 50,
-  });
-  const [heroAlumni, setHeroAlumni] = useState([]);
-  const [showcaseAlumni, setShowcaseAlumni] = useState([]);
-  const [events, setEvents] = useState([]);
+  // Dynamic Landing Page State from Backend (hydrated from cache immediately if available)
+  const [stats, setStats] = useState(
+    cachedLanding?.stats || {
+      yearsOfExcellence: Math.max(1, new Date().getFullYear() - 1995),
+      alumniCount: 0,
+      alumniSuffix: "+",
+      departmentsCount: 15,
+      eventsCount: 0,
+    },
+  );
+  const [heroAlumni, setHeroAlumni] = useState(
+    Array.isArray(cachedLanding?.heroAlumni) ? cachedLanding.heroAlumni : [],
+  );
+  const [showcaseAlumni, setShowcaseAlumni] = useState(
+    Array.isArray(cachedLanding?.showcaseAlumni) ? cachedLanding.showcaseAlumni : [],
+  );
+  const [events, setEvents] = useState(
+    Array.isArray(cachedLanding?.events) ? cachedLanding.events : [],
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -843,6 +892,9 @@ function LandingPage() {
       })
       .catch((err) => {
         console.warn("Could not fetch landing page data from backend:", err);
+      })
+      .finally(() => {
+        if (isMounted) setLandingLoading(false);
       });
 
     const timer = setTimeout(() => {
@@ -1204,7 +1256,7 @@ function LandingPage() {
         </div>
 
         <div className={s("hero-visual")} aria-hidden="true">
-          <HeroCardStack items={heroAlumni} />
+          <HeroCardStack items={heroAlumni} loading={landingLoading} />
         </div>
       </section>
 
@@ -1527,25 +1579,25 @@ function LandingPage() {
 
         <div className={s("landing-container stats-grid")}>
           <Stat
-            target={stats.yearsOfExcellence || 25}
+            target={stats.yearsOfExcellence ?? Math.max(1, new Date().getFullYear() - 1995)}
             suffix="+"
             label="YEARS OF EXCELLENCE"
           />
 
           <Stat
-            target={stats.alumniCount || 10}
-            suffix={stats.alumniSuffix || "K+"}
+            target={stats.alumniCount ?? 0}
+            suffix={stats.alumniSuffix || "+"}
             label="ALUMNI COMMUNITY"
           />
 
           <Stat
-            target={stats.departmentsCount || 20}
+            target={stats.departmentsCount ?? 15}
             suffix="+"
             label="DEPARTMENTS & PROGRAMMES"
           />
 
           <Stat
-            target={stats.eventsCount || 50}
+            target={stats.eventsCount ?? 0}
             suffix="+"
             label="ALUMNI EVENTS"
           />
@@ -1980,12 +2032,15 @@ function LandingPage() {
 
                 <div className={s("phone-stat-row")}>
                   <div>
-                    <strong>10K+</strong>
+                    <strong>
+                      {stats.alumniCount ?? 0}
+                      {stats.alumniSuffix || "+"}
+                    </strong>
                     <small>Alumni</small>
                   </div>
 
                   <div>
-                    <strong>50+</strong>
+                    <strong>{stats.eventsCount ?? 0}+</strong>
                     <small>Events</small>
                   </div>
                 </div>

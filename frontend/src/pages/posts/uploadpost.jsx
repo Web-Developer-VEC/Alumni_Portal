@@ -39,7 +39,6 @@ import styles from "./uploadpost.module.css";
 import { getUser } from "../../api/session";
 
 const user = getUser();
-console.log("User:", user);
 
 
 const DRAFT_KEY = "alumniPortal.createPost.draft.v2";
@@ -1003,8 +1002,6 @@ const handleSubmit = async (e) => {
   });
 
   try {
-  
- console.log(formData);
   await api.post("/posts", formData);
  
 
