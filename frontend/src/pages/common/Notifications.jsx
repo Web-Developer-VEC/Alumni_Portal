@@ -426,7 +426,8 @@ const Notifications = () => {
         <div className={styles.page}>
             <div className={styles.container}>
                 {/* Header */}
-                <header className={styles.header}>
+                <div className={styles.stickyTop}>
+                    <header className={styles.header}>
                     <div className={styles.headerLeft}>
                         <div className={styles.titleRow}>
                             <Bell size={24} className={styles.titleIcon} />
@@ -500,7 +501,8 @@ const Notifications = () => {
                             </button>
                         );
                     })}
-                </nav>
+                    </nav>
+                </div>
 
                 {/* Notification Feed */}
                 <section
