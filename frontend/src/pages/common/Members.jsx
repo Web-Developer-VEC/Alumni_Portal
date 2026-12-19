@@ -55,7 +55,14 @@ function Members() {
     const [alumniList, setAlumniList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [imageErrors, setImageErrors] = useState({});
-    const [search, setSearch] = useState("");
+    const [search, setSearch] = useState(() => searchParams.get("search") || "");
+
+    useEffect(() => {
+        const q = searchParams.get("search");
+        if (q !== null) {
+            setSearch(q);
+        }
+    }, [searchParams]);
     const [activeFilter, setActiveFilter] = useState("All");
 
     const [selectedAlumni, setSelectedAlumni] = useState(null);
@@ -216,6 +223,8 @@ function Members() {
 
         if (match) {
             setSelectedAlumni(match);
+        } else if (location.state?.openProfile) {
+            setSelectedAlumni(location.state.openProfile);
         }
     }, [alumniList, searchParams, location.state]);
 

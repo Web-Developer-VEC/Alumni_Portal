@@ -57,6 +57,9 @@ import api from "../../api/api";
 import { clearSession, getToken, getUser } from "../../api/session";
 import { fetchNotifications } from "../../api/notifications";
 import { fetchConversations } from "../../api/messages";
+import { getAlumniMembers } from "../../api/alumni";
+import { getAllEvents } from "../../api/event";
+import { getGalleries } from "../../api/gallery";
 
 import styles from "./DashboardNavbar.module.css";
 
@@ -76,6 +79,19 @@ const Navbar = () => {
 
   const [searchFocused, setSearchFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
+  const [liveMembers, setLiveMembers] = useState([]);
+  const [membersSearching, setMembersSearching] = useState(false);
+  const [globalSearchData, setGlobalSearchData] = useState({
+    members: [],
+    events: [],
+    galleries: [],
+    posts: [],
+    notifications: [],
+    loaded: false,
+    loading: false,
+  });
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [navProfile, setNavProfile] = useState(null);
@@ -87,6 +103,7 @@ const Navbar = () => {
   const profileRef = useRef(null);
 
   const uploadRef = useRef(null);
+  const searchRef = useRef(null);
 
 
 
@@ -839,15 +856,18 @@ const Navbar = () => {
 
 
       if (
-
         uploadRef.current &&
-
         !uploadRef.current.contains(event.target)
-
       ) {
-
         setUploadOpen(false);
+      }
 
+      if (
+        searchRef.current &&
+        !searchRef.current.contains(event.target)
+      ) {
+        setSearchFocused(false);
+        setActiveSearchIndex(-1);
       }
 
     };
@@ -913,6 +933,400 @@ const Navbar = () => {
   });
 
   const handleSearchResult = (item) => handleNavigation(item);
+
+  // Debounce search query to avoid unnecessary API calls
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setDebouncedQuery("");
+      setActiveSearchIndex(-1);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+      setActiveSearchIndex(-1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Lazy-load global searchable datasets once when search is focused
+  useEffect(() => {
+    if (!searchFocused || globalSearchData.loaded || globalSearchData.loading) return;
+    const token = getToken();
+    if (!token) return;
+
+    let active = true;
+    setGlobalSearchData((prev) => ({ ...prev, loading: true }));
+
+    Promise.allSettled([
+      getAlumniMembers({ page: 1, limit: 100 }),
+      getAllEvents(),
+      getGalleries(),
+      api.get("/posts/feed", { params: { page: 1, limit: 30 } }),
+      fetchNotifications("all", 1, 20),
+    ]).then(([membersRes, eventsRes, galleriesRes, postsRes, notifRes]) => {
+      if (!active) return;
+
+      const membersRaw =
+        membersRes.status === "fulfilled"
+          ? membersRes.value?.data || membersRes.value || []
+          : [];
+      const eventsRaw =
+        eventsRes.status === "fulfilled"
+          ? eventsRes.value?.events || eventsRes.value?.data || eventsRes.value || []
+          : [];
+      const galleriesRaw =
+        galleriesRes.status === "fulfilled"
+          ? galleriesRes.value?.galleries || galleriesRes.value?.data || galleriesRes.value || []
+          : [];
+      const postsRaw =
+        postsRes.status === "fulfilled"
+          ? postsRes.value?.data?.posts || postsRes.value?.data?.data || []
+          : [];
+      const notifRaw =
+        notifRes.status === "fulfilled"
+          ? notifRes.value?.notifications || notifRes.value?.data || []
+          : [];
+
+      setGlobalSearchData({
+        members: Array.isArray(membersRaw) ? membersRaw : [],
+        events: Array.isArray(eventsRaw) ? eventsRaw : [],
+        galleries: Array.isArray(galleriesRaw) ? galleriesRaw : [],
+        posts: Array.isArray(postsRaw) ? postsRaw : [],
+        notifications: Array.isArray(notifRaw) ? notifRaw : [],
+        loaded: true,
+        loading: false,
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [searchFocused, globalSearchData.loaded, globalSearchData.loading]);
+
+  // Debounced backend member search for large directories
+  useEffect(() => {
+    const token = getToken();
+    if (!token || !searchFocused || debouncedQuery.length < 2) {
+      setLiveMembers([]);
+      setMembersSearching(false);
+      return;
+    }
+
+    let active = true;
+    setMembersSearching(true);
+    getAlumniMembers({ search: debouncedQuery, page: 1, limit: 8 })
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setLiveMembers(list);
+      })
+      .catch(() => {
+        if (active) setLiveMembers([]);
+      })
+      .finally(() => {
+        if (active) setMembersSearching(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [debouncedQuery, searchFocused]);
+
+  const normalizedQuery = debouncedQuery.trim().toLowerCase();
+
+  const scoreMatch = (fields, q) => {
+    const tokens = q.split(/\s+/).filter(Boolean);
+    if (!tokens.length) return 0;
+    const lowerFields = fields.filter(Boolean).map((f) => String(f).toLowerCase());
+    if (!lowerFields.length) return 0;
+    const joined = lowerFields.join(" ");
+    if (!tokens.every((t) => joined.includes(t))) return 0;
+    let best = 1;
+    for (const val of lowerFields) {
+      if (val === q) return 4;
+      if (val.startsWith(q)) best = Math.max(best, 3);
+      else if (val.includes(q)) best = Math.max(best, 2);
+    }
+    return best;
+  };
+
+  const navigateFromSearch = (targetPath, state = undefined) => {
+    setProfileOpen(false);
+    setSearchFocused(false);
+    setSearchQuery("");
+    setDebouncedQuery("");
+    setActiveSearchIndex(-1);
+    navigate(targetPath, state ? { state } : undefined);
+  };
+
+  const mergedMembers = (() => {
+    const map = new Map();
+    [...liveMembers, ...globalSearchData.members].forEach((m) => {
+      const key = m?._id || m?.id || m?.email || m?.name;
+      if (key && !map.has(String(key))) {
+        map.set(String(key), m);
+      }
+    });
+    return Array.from(map.values());
+  })();
+
+  const memberSearchResults = normalizedQuery
+    ? mergedMembers
+        .map((m) => {
+          const name = m.fullName || m.name || m.email || "";
+          const fields = [
+            name,
+            m.email,
+            m.department,
+            m.batch,
+            m.company,
+            m.designation,
+            m.role,
+          ];
+          return { item: m, score: scoreMatch(fields, normalizedQuery) };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 4)
+        .map((x) => x.item)
+    : [];
+
+  const eventSearchResults = normalizedQuery
+    ? globalSearchData.events
+        .map((ev) => {
+          const fields = [
+            ev.title,
+            ev.description,
+            ev.venue,
+            ev.location,
+            ev.category,
+            ev.organizer,
+            ev.date,
+          ];
+          return { item: ev, score: scoreMatch(fields, normalizedQuery) };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 4)
+        .map((x) => x.item)
+    : [];
+
+  const postSearchResults = normalizedQuery
+    ? globalSearchData.posts
+        .map((p) => {
+          const fields = [
+            p.role,
+            p.title,
+            p.jobTitle,
+            p.company,
+            p.content,
+            p.description,
+            p.location,
+            p.author?.name,
+            p.author?.fullName,
+            p.postedBy?.name,
+            ...(Array.isArray(p.skills) ? p.skills : []),
+          ];
+          return { item: p, score: scoreMatch(fields, normalizedQuery) };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 4)
+        .map((x) => x.item)
+    : [];
+
+  const announcementSearchResults = normalizedQuery
+    ? globalSearchData.notifications
+        .map((n) => ({
+          item: n,
+          score: scoreMatch([n.title, n.message, n.type], normalizedQuery),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 2)
+        .map((x) => x.item)
+    : [];
+
+  const gallerySearchResults = normalizedQuery
+    ? globalSearchData.galleries
+        .map((g) => {
+          const imageFields = Array.isArray(g.images)
+            ? g.images.flatMap((img) => [img.caption, img.title, img.imageUrl])
+            : [];
+          const fields = [g.caption, g.title, g.description, ...imageFields];
+          return { item: g, score: scoreMatch(fields, normalizedQuery) };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 4)
+        .map((x) => x.item)
+    : [];
+
+  const navSearchResults = normalizedQuery
+    ? visibleNavigationItems
+        .filter((item) =>
+          scoreMatch([item.label, item.id, item.path], normalizedQuery) > 0
+        )
+        .slice(0, 2)
+    : [];
+
+  const flatSearchResults = [
+    ...memberSearchResults.map((m, idx) => {
+      const mRole = String(m.role || "").toUpperCase();
+      const memberName = m.fullName || m.name || m.email || "Member";
+      const memberId = m._id || m.id || m.userId;
+      const thumb = m.profilePic || m.profilePhoto || m.avatar || "";
+      const subtitle =
+        mRole === "STUDENT"
+          ? [m.department, m.batch].filter(Boolean).join(" • ") || "Student"
+          : [m.company, m.designation, m.batch].filter(Boolean).join(" • ") || "Alumni";
+      return {
+        key: `member-${memberId || idx}`,
+        category: mRole === "STUDENT" ? "Student" : "Alumni",
+        title: memberName,
+        subtitle,
+        thumb,
+        icon: Users,
+        onSelect: () =>
+          memberId
+            ? navigateFromSearch(`${basePath}/profile/${encodeURIComponent(memberId)}`, {
+                member: m,
+              })
+            : navigateFromSearch(
+                `${basePath}/members?name=${encodeURIComponent(m.fullName || m.name || "")}&email=${encodeURIComponent(m.email || "")}`,
+                { openProfile: m }
+              ),
+      };
+    }),
+    ...eventSearchResults.map((ev, idx) => {
+      const evId = ev._id || ev.id;
+      const evDate = ev.date
+        ? new Date(ev.date).toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })
+        : "";
+      const thumb = ev.image || ev.coverImage || ev.banner || "";
+      return {
+        key: `event-${evId || idx}`,
+        category: "Event",
+        title: ev.title || "Event",
+        subtitle: [evDate, ev.venue || ev.location || ev.category].filter(Boolean).join(" • ") || "Event",
+        thumb,
+        icon: Calendar,
+        onSelect: () =>
+          navigateFromSearch(
+            evId
+              ? `${basePath}/events/${encodeURIComponent(evId)}`
+              : `${basePath}/events?search=${encodeURIComponent(ev.title || debouncedQuery)}`,
+            evId ? { event: ev } : undefined
+          ),
+      };
+    }),
+    ...gallerySearchResults.map((g, idx) => {
+      const gId = g._id || g.id;
+      const firstImg = Array.isArray(g.images) ? g.images[0] : null;
+      const thumb = firstImg?.imageUrl || g.cover || "";
+      return {
+        key: `gallery-${gId || idx}`,
+        category: "Gallery",
+        title: g.caption || g.title || "Gallery Album",
+        subtitle: Array.isArray(g.images) ? `${g.images.length} photos` : "Gallery",
+        thumb,
+        icon: Images,
+        onSelect: () =>
+          navigateFromSearch(
+            gId
+              ? `${basePath}/gallery?albumId=${encodeURIComponent(gId)}`
+              : `${basePath}/gallery?search=${encodeURIComponent(g.caption || g.title || debouncedQuery)}`
+          ),
+      };
+    }),
+    ...postSearchResults.map((p, idx) => {
+      const postLabel = p.role || p.jobTitle || p.title || p.company || "Post";
+      const postId = p._id || p.id || "";
+      const thumb = p.author?.profilePic || p.author?.avatar || "";
+      return {
+        key: `post-${postId || idx}`,
+        category: "Post",
+        title: postLabel,
+        subtitle:
+          [p.company, p.author?.fullName || p.author?.name || p.postedBy?.name]
+            .filter(Boolean)
+            .join(" • ") || "Post",
+        thumb,
+        icon: FileText,
+        onSelect: () =>
+          navigateFromSearch(
+            `${basePath}?search=${encodeURIComponent(postLabel)}${postId ? `&postId=${encodeURIComponent(postId)}` : ""}`
+          ),
+      };
+    }),
+    ...announcementSearchResults.map((n, idx) => ({
+      key: `notif-${n._id || n.id || idx}`,
+      category: "Announcement",
+      title: n.title || n.message || "Announcement",
+      subtitle: n.message && n.title ? n.message : "Notification",
+      thumb: "",
+      icon: Bell,
+      onSelect: () => navigateFromSearch(`${basePath}/notifications`),
+    })),
+    ...navSearchResults.map((item) => ({
+      key: `nav-${item.id}`,
+      category: "Page",
+      title: item.label,
+      subtitle: item.path,
+      thumb: "",
+      icon: item.icon,
+      onSelect: () => handleSearchResult(item),
+    })),
+  ].slice(0, 20);
+
+  const isSearchLoading =
+    Boolean(searchQuery.trim()) &&
+    (searchQuery.trim() !== debouncedQuery || globalSearchData.loading || membersSearching);
+
+  const handleSearchKeyDown = (event) => {
+    if (event.key === "ArrowDown") {
+      if (flatSearchResults.length > 0) {
+        event.preventDefault();
+        setSearchFocused(true);
+        setActiveSearchIndex((prev) =>
+          prev < flatSearchResults.length - 1 ? prev + 1 : 0
+        );
+      }
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      if (flatSearchResults.length > 0) {
+        event.preventDefault();
+        setSearchFocused(true);
+        setActiveSearchIndex((prev) =>
+          prev > 0 ? prev - 1 : flatSearchResults.length - 1
+        );
+      }
+      return;
+    }
+    if (event.key === "Enter") {
+      if (flatSearchResults.length > 0) {
+        event.preventDefault();
+        const target =
+          activeSearchIndex >= 0 && activeSearchIndex < flatSearchResults.length
+            ? flatSearchResults[activeSearchIndex]
+            : flatSearchResults[0];
+        target.onSelect();
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      setSearchFocused(false);
+      setSearchQuery("");
+      setDebouncedQuery("");
+      setActiveSearchIndex(-1);
+    }
+  };
 
 
 
@@ -1101,81 +1515,106 @@ const Navbar = () => {
 
 
         <div
-
+          ref={searchRef}
           className={`${styles.searchWrapper} ${
-
             searchFocused
-
               ? styles.searchFocused
-
               : ""
-
           }`}
-
         >
-
-
-
           <Search
-
             size={19}
-
             strokeWidth={2}
-
             className={styles.searchIcon}
-
           />
-
-
 
           <input
             type="text"
             value={searchQuery}
-            placeholder="Search people, teams, posts..."
+            placeholder="Search members, events, gallery, posts..."
             onChange={(event) => {
               setSearchQuery(event.target.value);
               setSearchFocused(true);
             }}
             onFocus={() => setSearchFocused(true)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && searchResults.length > 0) handleSearchResult(searchResults[0]);
-              if (event.key === "Escape") {
-                setSearchFocused(false);
-                setSearchQuery("");
-              }
-            }}
+            onKeyDown={handleSearchKeyDown}
           />
 
-          {searchFocused && searchQuery.trim() && (
+          {searchQuery && (
+            <button
+              type="button"
+              className={styles.searchClearBtn}
+              aria-label="Clear search"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setSearchQuery("");
+                setDebouncedQuery("");
+                setActiveSearchIndex(-1);
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
+
+          {searchFocused && (
             <div className={styles.searchResults}>
-              <div className={styles.searchResultsTitle}>Related Navigation</div>
-              {searchResults.length > 0 ? (
-                searchResults.map((item) => {
-                  const ResultIcon = item.icon;
-                  return (
-                    <button
-                      key={`search-${item.id}`}
-                      type="button"
-                      className={styles.searchResultItem}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => handleSearchResult(item)}
-                    >
-                      <span className={styles.searchResultIcon}>
-                        {item.id === "add-post" ? <Plus size={17} strokeWidth={2.2} /> : <ResultIcon size={17} strokeWidth={2} />}
-                      </span>
-                      <span className={styles.searchResultText}>
-                        <strong>{item.label}</strong>
-                        <small>{item.path}</small>
-                      </span>
-                    </button>
-                  );
-                })
+              {!searchQuery.trim() ? (
+                <div className={styles.noSearchResults}>
+                  Type a name, event, post, announcement, or page to search
+                </div>
+              ) : isSearchLoading && flatSearchResults.length === 0 ? (
+                <div className={styles.noSearchResults}>Searching...</div>
+              ) : flatSearchResults.length > 0 ? (
+                <>
+                  <div className={styles.searchResultsTitle}>
+                    {isSearchLoading ? "Searching..." : "Search Results"}
+                  </div>
+                  {flatSearchResults.map((result, idx) => {
+                    const ResultIcon = result.icon;
+                    const isActive = idx === activeSearchIndex;
+                    return (
+                      <button
+                        key={result.key}
+                        type="button"
+                        className={`${styles.searchResultItem} ${
+                          isActive ? styles.searchResultItemActive : ""
+                        }`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => setActiveSearchIndex(idx)}
+                        onClick={result.onSelect}
+                      >
+                        <span className={styles.searchResultIcon}>
+                          {result.thumb ? (
+                            <img
+                              src={result.thumb}
+                              alt=""
+                              className={styles.searchResultThumb}
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            <ResultIcon size={17} strokeWidth={2} />
+                          )}
+                        </span>
+                        <span className={styles.searchResultText}>
+                          <strong>{result.title}</strong>
+                          <small>{result.subtitle}</small>
+                        </span>
+                        <span className={styles.searchResultBadge}>
+                          {result.category}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
               ) : (
-                <div className={styles.noSearchResults}>No related navigation found</div>
+                <div className={styles.noSearchResults}>
+                  No results found for "{searchQuery.trim()}"
+                </div>
               )}
             </div>
           )}
-
         </div>
 
 
@@ -1672,75 +2111,7 @@ const Navbar = () => {
 
 
 
-              <div
-
-                className={
-
-                  styles.teamCard
-
-                }
-
-              >
-
-
-
-                <div
-
-                  className={
-
-                    styles.teamIcon
-
-                  }
-
-                >
-
-                  <Users size={18} />
-
-                </div>
-
-
-
-                <div>
-
-
-
-                  <strong>
-
-                    {userTeam}
-
-                  </strong>
-
-
-
-                  <span>
-
-                    12 team members
-
-                  </span>
-
-
-
-                </div>
-
-
-
-                <span
-
-                  className={
-
-                    styles.teamArrow
-
-                  }
-
-                >
-
-                  →
-
-                </span>
-
-
-
-              </div>
+              
 
 
 

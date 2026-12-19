@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 // import * as pdfjsLib from "pdfjs-dist";
 // import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import heroBg from "../../assets/jobpostheroimg.jpg"
@@ -2760,7 +2760,25 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [hasMore, loadingMore, loadMore]);
-  const [search, setSearch] = useState("");
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(() => searchParams.get("search") || "");
+
+  const targetPostId = searchParams.get("postId");
+
+  useEffect(() => {
+    const q = searchParams.get("search");
+    if (q !== null) {
+      setSearch(q);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!targetPostId || loading) return;
+    const el = document.querySelector(`[data-post-id="${targetPostId}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [targetPostId, loading, jobs.length]);
   const [sort, setSort] = useState("relevant");
 
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -2877,6 +2895,8 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
         !q ||
         job.company?.toLowerCase().includes(q) ||
         job.role?.toLowerCase().includes(q) ||
+        job.alumni?.name?.toLowerCase().includes(q) ||
+        job.description?.toLowerCase().includes(q) ||
         job.skills?.some((s) => s.toLowerCase().includes(q));
       return (
         matchesSearch &&
@@ -3084,13 +3104,14 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
               ) : (
                 <div className={styles.jobList}>
                   {visibleJobs.map((job) => (
-                    <JobCard
-                      key={job.id}
-                      job={job}
-                      conversations={effectiveConversations}
-                      onReport={onReport}
-                      showToast={showToast}
-                    />
+                    <div key={job.id} data-post-id={job.id}>
+                      <JobCard
+                        job={job}
+                        conversations={effectiveConversations}
+                        onReport={onReport}
+                        showToast={showToast}
+                      />
+                    </div>
                   ))}
                   {hasMore && (
                     <div

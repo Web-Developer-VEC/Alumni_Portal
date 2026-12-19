@@ -1743,9 +1743,13 @@ function Events() {
     loadEvents();
   }, []);
 
-  // Listen for ?create=true in URL (e.g. from navbar '+ Events' click)
+  // Listen for ?create=true or ?search=... in URL
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    const searchParam = params.get("search");
+    if (searchParam !== null) {
+      setQuery(searchParam);
+    }
     if (params.get("create") === "true" || params.get("action") === "create") {
       setEventToEdit(null);
       setFormOpen(true);
