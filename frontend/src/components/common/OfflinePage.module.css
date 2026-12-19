@@ -7,28 +7,10 @@
     justify-content: center;
     padding: 24px;
     overflow: hidden;
-    background: #080d1b;
-    color: #ffffff;
+    background: #ffffff;
+    color: #1c1917;
     font-family: "Poppins", sans-serif;
     box-sizing: border-box;
-}
-
-.bgVideo {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    pointer-events: none;
-    z-index: 1;
-}
-
-.videoScrim {
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.42);
-    pointer-events: none;
-    z-index: 2;
 }
 
 .centerContent {
@@ -50,50 +32,46 @@
     align-items: center;
     gap: 7px;
     padding: 6px 14px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
+    border: 1px solid #eadfe2;
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.38);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    color: #fdcc03;
+    background: #faf5f6;
+    color: #7a1f2b;
     font-size: 12px;
     font-weight: 600;
 }
 
 .statusOnline {
-    border-color: rgba(74, 222, 128, 0.55);
-    color: #4ade80;
+    border-color: #bbf7d0;
+    background: #f0fdf4;
+    color: #15803d;
 }
 
 .heading {
     margin: 0;
-    color: #ffffff;
+    color: #7a1f2b;
     font-size: clamp(28px, 5vw, 44px);
     font-weight: 700;
     line-height: 1.2;
     letter-spacing: -0.02em;
-    text-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
 }
 
 .description {
     margin: 0;
     max-width: 460px;
-    color: rgba(255, 255, 255, 0.92);
+    color: #57534e;
     font-size: 14.5px;
     line-height: 1.65;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
 }
 
 .feedbackMsg {
     margin: 0;
-    color: #fde68a;
+    color: #92400e;
     font-size: 13px;
     font-weight: 500;
-    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
 }
 
 .feedbackSuccess {
-    color: #4ade80;
+    color: #15803d;
 }
 
 .actions {
@@ -122,15 +100,15 @@
 }
 
 .primaryBtn {
-    border: 1px solid #fdcc03;
-    background: #fdcc03;
-    color: #080d1b;
+    border: 1px solid #7a1f2b;
+    background: #7a1f2b;
+    color: #ffffff;
 }
 
 .primaryBtn:hover {
-    background: #7a1f2b;
-    border-color: #7a1f2b;
-    color: #ffffff;
+    background: #fdcc03;
+    border-color: #fdcc03;
+    color: #1c1917;
     transform: translateY(-1px);
 }
 

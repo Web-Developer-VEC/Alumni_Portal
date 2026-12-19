@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Mail, Eye, EyeOff, Clock, Check, X } from "lucide-react";
+import { Mail, Eye, EyeOff, Clock, Check, X, Briefcase, Newspaper, Users } from "lucide-react";
 import styles from "./Register.module.css";
 import { useLocation } from "react-router-dom";
 import ThemeDropdown from "../../components/common/ThemeDropDown.jsx";
+import VecLogo from "../../assets/VEC_Logo.png";
 
 const API_BASE_URL = import.meta.env.VITE_URL;
 const steps = ["Email & OTP", "Password", "Details"];
@@ -900,10 +901,13 @@ export default function Register() {
       <div className={styles["layout"]}>
         <section className={styles["intro"]}>
           <div className={styles["college-brand"]}>
-            <div className={styles["brand-line"]} />
-            <div>
-              <p className={styles["college-name"]}>VELAMMAL ENGINEERING COLLEGE</p>
-              <p className={styles["college-sub"]}>Alumni Community</p>
+            <div className={styles["brand-symbol"]}>
+              <img src={VecLogo} alt="VEC" />
+            </div>
+            <div className={styles["brand-text"]}>
+              <h2>
+                VEC <span>CONNECT</span>
+              </h2>
             </div>
           </div>
 
@@ -923,9 +927,21 @@ export default function Register() {
           </p>
 
           <div className={styles["benefits"]}>
-            <Benefit icon="♧" title="Reconnect" text="Find and stay in touch with your peers." />
-            <Benefit icon="▣" title="Explore" text="Discover opportunities and collaborations." />
-            <Benefit icon="↗" title="Grow" text="Learn, share, and build together." />
+            <Benefit
+              icon={<Briefcase size={18} strokeWidth={2.2} />}
+              title="Job Opportunities"
+              text="Explore jobs, internships, and alumni referrals."
+            />
+            <Benefit
+              icon={<Newspaper size={18} strokeWidth={2.2} />}
+              title="Alumni Posts"
+              text="Share updates, achievements, and campus stories."
+            />
+            <Benefit
+              icon={<Users size={18} strokeWidth={2.2} />}
+              title="Connect with Alumni"
+              text="Message peers, mentors, and graduates directly."
+            />
           </div>
 
           <div className={styles["intro-foot"]}>
