@@ -4,7 +4,7 @@ import styles from "./Register.module.css";
 import { useLocation } from "react-router-dom";
 import ThemeDropdown from "../../components/common/ThemeDropDown.jsx";
 
-const API_BASE_URL = "http://localhost:5000";
+const API_BASE_URL = import.meta.env.VITE_URL;
 const steps = ["Email & OTP", "Password", "Details"];
 const STORAGE_KEY = "alumniRegistration";
 

@@ -2,7 +2,7 @@ import axios from "axios";
 import { clearSession, getRefreshToken, getToken, setSession } from "./session";
 
 const api = axios.create({
-  baseURL: "http://localhost:5000/api",
+  baseURL:import.meta.env.VITE_URL+"/api",
   withCredentials: true,
 });
 
@@ -45,7 +45,7 @@ api.interceptors.response.use(
           const refreshToken = getRefreshToken();
           refreshPromise = axios
             .post(
-              "http://localhost:5000/api/auth/refresh",
+              import.meta.env.VITE_URL+"/api/auth/refresh",
               refreshToken ? { refreshToken } : {},
               { withCredentials: true }
             )

@@ -2314,6 +2314,7 @@ function Controls({
   setSort,
   onOpenFilters,
   activeCount,
+  isMobile,
 }) {
   return (
     <div className={styles.controls}>
@@ -2327,7 +2328,7 @@ function Controls({
             className={styles.controlsSearchInput}
           />
         </div>
-        <SortMenu sort={sort} setSort={setSort} />
+        {!isMobile && <SortMenu sort={sort} setSort={setSort} />}
         <button
           type="button"
           onClick={onOpenFilters}
@@ -2427,6 +2428,8 @@ function FilterSidebar({
   jobs,
   value,
   onChange,
+  sortValue,
+  onSortChange,
   onReset,
   onClose,
   onApply,
@@ -2439,7 +2442,8 @@ function FilterSidebar({
   const engagementFacets = useFacetCounts(jobs, engagementLabel);
 
   const set = (patch) => onChange({ ...value, ...patch });
-  const hasActive = countActive(value) > 0;
+  const hasActive =
+    countActive(value) > 0 || (isMobile && sortValue !== "relevant");
 
   // mobile: slide-from-top animation + scroll lock
   const [visible, setVisible] = useState(false);
@@ -2489,7 +2493,29 @@ function FilterSidebar({
         </div>
       </div>
 
-      <div className={cx(styles.filterSection, styles.filterToggleSection)}>
+      {isMobile && (
+        <div className={cx(styles.filterSection, styles.filterToggleSection)}>
+          <span className={styles.filterSectionTitle}>Sort By</span>
+          <div className={styles.filterPillGrid}>
+            {SORT_OPTIONS.map((o) => (
+              <FilterPillButton
+                key={o.value}
+                active={sortValue === o.value}
+                onClick={() => onSortChange?.(o.value)}
+              >
+                {o.label}
+              </FilterPillButton>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div
+        className={cx(
+          styles.filterSection,
+          !isMobile && styles.filterToggleSection,
+        )}
+      >
         <div className={styles.filterToggleRow}>
           <div>
             <p className={styles.filterToggleLabel}>Alumni Referral</p>
@@ -2741,6 +2767,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const isMobile = useMediaQuery("(max-width: 767px)");
   const [filters, setFilters] = useState(EMPTY_FILTERS); // applied
   const [draft, setDraft] = useState(EMPTY_FILTERS); // mobile, until Apply
+  const [draftSort, setDraftSort] = useState("relevant"); // mobile, until Apply
 
   const { showToast, Toast } = useToast();
 
@@ -2826,14 +2853,22 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
       return;
     }
     setDraft(filters);
+    setDraftSort(sort);
     setFiltersOpen(true);
   };
   const applyFilters = () => {
     setFilters(draft);
+    if (isMobile) setSort(draftSort);
     setFiltersOpen(false);
   };
-  const resetPanel = () =>
-    isMobile ? setDraft(EMPTY_FILTERS()) : setFilters(EMPTY_FILTERS());
+  const resetPanel = () => {
+    if (isMobile) {
+      setDraft(EMPTY_FILTERS());
+      setDraftSort("relevant");
+    } else {
+      setFilters(EMPTY_FILTERS());
+    }
+  };
 
   const visibleJobs = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -3005,6 +3040,8 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                   jobs={jobs}
                   value={draft}
                   onChange={setDraft}
+                  sortValue={draftSort}
+                  onSortChange={setDraftSort}
                   onReset={resetPanel}
                   onClose={() => setFiltersOpen(false)}
                   onApply={applyFilters}
@@ -3012,7 +3049,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                 />
               )}
 
-              <div style={{ position: "sticky", top: "5rem", zIndex: 40 }}>
+              <div className={styles.stickyControls}>
                 <Controls
                   search={search}
                   setSearch={setSearch}
@@ -3020,6 +3057,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                   setSort={setSort}
                   onOpenFilters={openFilters}
                   activeCount={countActive(filters)}
+                  isMobile={isMobile}
                 />
 
                 {filtersOpen && !isMobile && (
