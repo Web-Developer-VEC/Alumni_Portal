@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import ThemeDropDown from "../../components/common/ThemeDropDown";
 import { getAlumniMembers } from "../../api/alumni";
+import { fetchConversations, fetchEligibleUsers } from "../../api/messages";
+import { getUser, getRole } from "../../api/session";
 import {
     Search,
     MapPin,
@@ -24,11 +26,30 @@ function Members() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const location = useLocation();
-    const basePath = location.pathname.startsWith("/admin")
-        ? "/admin"
-        : location.pathname.startsWith("/alumni")
-        ? "/alumni"
-        : "/student";
+    const currentUser = getUser();
+    const currentRole = String(
+        getRole() ||
+            currentUser?.role ||
+            currentUser?.userRole ||
+            currentUser?.user_role ||
+            ""
+    )
+        .trim()
+        .toUpperCase();
+    const myUserId = String(currentUser?.id || currentUser?._id || "");
+    const myEmail = String(currentUser?.email || "").toLowerCase().trim();
+    const canAccessMessaging =
+        currentRole === "STUDENT" || currentRole === "ALUMNI";
+    const basePath =
+        currentRole === "ADMIN"
+            ? "/admin"
+            : currentRole === "ALUMNI"
+            ? "/alumni"
+            : location.pathname.startsWith("/admin")
+            ? "/admin"
+            : location.pathname.startsWith("/alumni")
+            ? "/alumni"
+            : "/student";
     const [alumniList, setAlumniList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [imageErrors, setImageErrors] = useState({});
@@ -51,6 +72,67 @@ function Members() {
     const [hasMore, setHasMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const loadMoreRef = useRef(null);
+    const chatLookupRef = useRef(null);
+
+    const buildChatLookup = useCallback(async () => {
+        if (!canAccessMessaging) {
+            return { convByEmail: new Map(), userIdByEmail: new Map() };
+        }
+        if (chatLookupRef.current) {
+            return chatLookupRef.current;
+        }
+        try {
+            const [convRes, usersRes] = await Promise.all([
+                fetchConversations("all").catch(() => ({ conversations: [] })),
+                fetchEligibleUsers().catch(() => ({ users: [] })),
+            ]);
+            const convByEmail = new Map();
+            const userIdByEmail = new Map();
+
+            (convRes?.conversations || []).forEach((conv) => {
+                const convId = conv?._id || conv?.id;
+                if (!convId || conv?.status === "REJECTED") return;
+                const other =
+                    (conv.participants || []).find(
+                        (p) => String(p?._id || p?.id || "") !== myUserId
+                    ) || conv.participants?.[0];
+                const otherRole = String(other?.role || "").toUpperCase();
+                if (
+                    otherRole !== "ALUMNI" &&
+                    otherRole !== "STUDENT"
+                ) {
+                    return;
+                }
+                const emailKey = String(other?.email || "")
+                    .toLowerCase()
+                    .trim();
+                if (emailKey && !convByEmail.has(emailKey)) {
+                    convByEmail.set(emailKey, String(convId));
+                }
+            });
+
+            (usersRes?.users || []).forEach((u) => {
+                const uid = u?._id || u?.id;
+                const uRole = String(u?.role || "").toUpperCase();
+                if (!uid || (uRole !== "ALUMNI" && uRole !== "STUDENT")) return;
+                const emailKey = String(u?.email || "").toLowerCase().trim();
+                if (emailKey && !userIdByEmail.has(emailKey)) {
+                    userIdByEmail.set(emailKey, String(uid));
+                }
+            });
+
+            const lookup = { convByEmail, userIdByEmail };
+            chatLookupRef.current = lookup;
+            return lookup;
+        } catch {
+            return { convByEmail: new Map(), userIdByEmail: new Map() };
+        }
+    }, [canAccessMessaging, myUserId]);
+
+    useEffect(() => {
+        if (!canAccessMessaging) return;
+        buildChatLookup();
+    }, [canAccessMessaging, buildChatLookup]);
 
     useEffect(() => {
         let isMounted = true;
@@ -308,9 +390,37 @@ function Members() {
         setActiveFilter("All");
     };
 
-    const handleProfileRedirect = (event, alumni) => {
+    const handleMessageRedirect = async (event, alumni) => {
         event.stopPropagation();
-        setSelectedAlumni(alumni);
+        if (!canAccessMessaging) return;
+
+        const alumniEmail = String(alumni?.email || "").toLowerCase().trim();
+        if (myEmail && alumniEmail && alumniEmail === myEmail) return;
+
+        const { convByEmail, userIdByEmail } = await buildChatLookup();
+        const existingConvId = alumniEmail
+            ? convByEmail.get(alumniEmail)
+            : null;
+
+        if (existingConvId) {
+            navigate(
+                `${basePath}/messages?conversationId=${encodeURIComponent(existingConvId)}`
+            );
+            return;
+        }
+
+        const targetUserId =
+            (alumniEmail ? userIdByEmail.get(alumniEmail) : null) ||
+            alumni?.userId;
+
+        if (targetUserId && String(targetUserId) !== myUserId) {
+            navigate(
+                `${basePath}/messages?userId=${encodeURIComponent(targetUserId)}`
+            );
+            return;
+        }
+
+        navigate(`${basePath}/messages`);
     };
 
     return (
@@ -483,6 +593,12 @@ function Members() {
                     filteredAlumni.map((alumni) => {
                         const alumId = alumni.id || alumni._id || alumni.registerNumber;
                         const hasPhoto = alumni.profilePhoto && !imageErrors[alumId];
+                        const alumniEmail = String(alumni.email || "")
+                            .toLowerCase()
+                            .trim();
+                        const isOwnProfile = Boolean(
+                            myEmail && alumniEmail && alumniEmail === myEmail
+                        );
 
                         return (
                             <article
@@ -540,33 +656,35 @@ function Members() {
                                         </div>
                                     </div>
 
-                                    {/* MESSAGE / PROFILE BUTTON */}
-                                    <button
-                                        type="button"
-                                        className={styles["profile-plus-button"]}
-                                        onClick={(event) =>
-                                            handleProfileRedirect(event, alumni)
-                                        }
-                                        aria-label={`View ${alumni.name}'s profile`}
-                                        title="View Profile Details"
-                                    >
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            width="22"
-                                            height="22"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="2"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
+                                    {/* MESSAGE BUTTON (Student & Alumni only) */}
+                                    {canAccessMessaging && !isOwnProfile && (
+                                        <button
+                                            type="button"
+                                            className={styles["profile-plus-button"]}
+                                            onClick={(event) =>
+                                                handleMessageRedirect(event, alumni)
+                                            }
+                                            aria-label={`Message ${alumni.name}`}
+                                            title={`Message ${alumni.name}`}
                                         >
-                                            <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />
-                                            <path d="M8 12h.01" />
-                                            <path d="M12 12h.01" />
-                                            <path d="M16 12h.01" />
-                                        </svg>
-                                    </button>
+                                            <svg
+                                                xmlns="http://www.w3.org/2000/svg"
+                                                width="22"
+                                                height="22"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="2"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            >
+                                                <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />
+                                                <path d="M8 12h.01" />
+                                                <path d="M12 12h.01" />
+                                                <path d="M16 12h.01" />
+                                            </svg>
+                                        </button>
+                                    )}
                                 </div>
 
                                 <div className={styles["member-profession"]}>

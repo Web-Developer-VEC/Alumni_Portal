@@ -68,7 +68,7 @@ const BrowserNotificationListener = () => {
     useEffect(() => {
         if (!token) return;
 
-        const socket = io("http://localhost:5000", {
+        const socket = io(import.meta.env.VITE_URL, {
             auth: { token },
         });
 
