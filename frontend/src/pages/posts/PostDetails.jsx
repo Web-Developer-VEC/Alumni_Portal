@@ -1,6 +1,14 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import {
+  Briefcase,
+  GraduationCap,
+  Mail,
+  Phone,
+  MapPin,
+  Building2,
+} from "lucide-react";
 // import * as pdfjsLib from "pdfjs-dist";
 // import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import heroBg from "../../assets/jobpostheroimg.jpg"
@@ -134,7 +142,7 @@ function mapPostToJob(p) {
   };
 }
 
-function usePosts() {
+function usePosts(serverParams = {}) {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -143,14 +151,17 @@ function usePosts() {
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const paramsKey = useMemo(() => JSON.stringify(serverParams || {}), [serverParams]);
+
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
       try {
         setLoading(true);
         setError(null);
+        const parsedParams = JSON.parse(paramsKey);
         const res = await api.get("/posts/feed", {
-          params: { mode: "recommended", page: 1, limit: 10 },
+          params: { mode: "recommended", page: 1, limit: 10, ...parsedParams },
           signal: controller.signal,
         });
         const data = res.data;
@@ -170,15 +181,16 @@ function usePosts() {
       }
     })();
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, paramsKey]);
 
   const loadMore = async () => {
     if (loadingMore || !hasMore) return;
     const nextPage = page + 1;
     try {
       setLoadingMore(true);
+      const parsedParams = JSON.parse(paramsKey);
       const res = await api.get("/posts/feed", {
-        params: { mode: "recommended", page: nextPage, limit: 10 },
+        params: { mode: "recommended", page: nextPage, limit: 10, ...parsedParams },
       });
       const data = res.data;
       const list = Array.isArray(data)
@@ -604,23 +616,84 @@ function relevanceScore(job, q) {
   return s;
 }
 
+/* Static fixed filter options so the sidebar stays consistent regardless of loaded posts */
+const STATIC_DOMAINS = [
+  "Software Engineering",
+  "AI & Data Science",
+  "Cloud & DevOps",
+  "Cybersecurity",
+  "UI/UX & Product",
+  "Core Engineering",
+  "Finance & FinTech",
+  "Management & Consulting",
+];
+
+const STATIC_BATCHES = [
+  "2020",
+  "2021",
+  "2022",
+  "2023",
+  "2024",
+  "2025",
+  "2026",
+  "2027",
+];
+
+const STATIC_COMPS = [
+  "6 – 10 LPA (Standard Tier)",
+  "10 – 15 LPA (Dream Tier)",
+  "15+ LPA (Super Dream)",
+  "Stipend / Internship",
+];
+
+const STATIC_LOCATIONS = [
+  "Chennai",
+  "Bengaluru",
+  "Hyderabad",
+  "Pune",
+  "Mumbai",
+  "Delhi NCR",
+  "Remote",
+];
+
+const STATIC_ENGAGEMENTS = [
+  "Full-time",
+  "Internship",
+  "Internship + PPO",
+  "Part-time",
+  "Contract",
+];
+
+const STATIC_EXPERIENCE = [
+  "Fresher (0-1 yrs)",
+  "Junior (1-3 yrs)",
+  "Mid-Level (3-5 yrs)",
+  "Senior (5+ yrs)",
+];
+
 /* Filter state helpers */
 const EMPTY_FILTERS = () => ({
   referralOnly: false,
+  freshersOnly: false,
+  remoteOnly: false,
   domains: new Set(),
   batch: null,
   comps: new Set(),
   location: null,
   engagement: null,
+  experience: null,
 });
 
 const countActive = (f) =>
   (f.referralOnly ? 1 : 0) +
+  (f.freshersOnly ? 1 : 0) +
+  (f.remoteOnly ? 1 : 0) +
   f.domains.size +
   (f.batch ? 1 : 0) +
   f.comps.size +
   (f.location ? 1 : 0) +
-  (f.engagement ? 1 : 0);
+  (f.engagement ? 1 : 0) +
+  (f.experience ? 1 : 0);
 
 const toggleInSet = (set, v) => {
   const next = new Set(set);
@@ -1205,9 +1278,10 @@ function PdfLightbox({
 function PdfViewer({ src, title }) {
   const [expanded, setExpanded] = useState(false);
 
-  const viewerSrc = isPdfUrl(src)
-    ? `${src}#toolbar=1&navpanes=0`
-    : `https://docs.google.com/gview?url=${encodeURIComponent(src)}&embedded=true`;
+  const cleanSrc = String(src || "").split("#")[0];
+  const viewerSrc = isPdfUrl(cleanSrc)
+    ? `${cleanSrc}#toolbar=0&navpanes=0&scrollbar=0`
+    : `https://docs.google.com/gview?url=${encodeURIComponent(cleanSrc)}&embedded=true`;
 
   return (
     <div className={styles.pdfWrap}>
@@ -1870,34 +1944,38 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
         </div>
       ) : null}
 
-      {!job.pdf && (job.company || job.role) && (
-        <div className={styles.heroBottomBar}>
-          {job.company && (
-            <div className={styles.heroInfoBox}>
-              <span className={styles.heroCompanyLabel}>Company Name</span>
-              <strong className={styles.heroRoleHeading}>{job.company}</strong>
-            </div>
-          )}
-          {job.role && (
-            <div className={styles.heroInfoBox}>
-              <span className={styles.heroCompanyLabel}>Job Role</span>
-              <strong className={styles.heroRoleHeading}>{job.role}</strong>
-            </div>
-          )}
-          {(job.directReferral || job.highVolumeReferrals) && (
-            <div className={styles.heroReferralPill}>
-              <Icon
-                name="verified_user"
-                className={styles.heroReferralIcon}
-              />
-              {job.directReferral || "Velammal Exclusive Priority"}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* ---------- Body ---------- */}
       <div className={styles.cardBody}>
+        {!job.pdf && (job.company || job.role) && (
+          <div className={styles.heroBottomBar}>
+            <div className={styles.heroTitleBlock}>
+              {job.role && (
+                <div className={styles.heroRoleRow}>
+                  <span className={styles.heroRoleIcon} aria-hidden="true">
+                    <Briefcase size={15} />
+                  </span>
+                  <h3 className={styles.heroRoleHeading}>{job.role}</h3>
+                </div>
+              )}
+              {job.company && (
+                <div className={styles.heroCompanyBadge}>
+                  <Building2 size={13} aria-hidden="true" />
+                  <span>{job.company}</span>
+                </div>
+              )}
+            </div>
+            {(job.directReferral || job.highVolumeReferrals) && (
+              <div className={styles.heroReferralPill}>
+                <Icon
+                  name="verified_user"
+                  className={styles.heroReferralIcon}
+                />
+                {job.directReferral || "Velammal Exclusive Priority"}
+              </div>
+            )}
+          </div>
+        )}
+
         {(job.type ||
           job.freshers ||
           job.remote ||
@@ -2005,7 +2083,7 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
               rel="noopener noreferrer"
               className={styles.ctaBtn}
             >
-              <span>{job.applyLabel || "Apply on company portal"}</span>
+              <span>Apply Now</span>
               <Icon name="arrow_forward" className={styles.ctaIcon} />
             </a>
           </div>
@@ -2435,11 +2513,22 @@ function FilterSidebar({
   onApply,
   isMobile,
 }) {
-  const domainFacets = useFacetCounts(jobs, (j) => j.domain);
-  const batchFacets = useFacetCounts(jobs, extractBatch);
-  const compFacets = useFacetCounts(jobs, compensationTier);
-  const locationFacets = useFacetCounts(jobs, (j) => j.location);
-  const engagementFacets = useFacetCounts(jobs, engagementLabel);
+  const domainCounts = useMemo(() => {
+    const m = new Map();
+    jobs.forEach((j) => {
+      if (j.domain) m.set(j.domain.toLowerCase(), (m.get(j.domain.toLowerCase()) || 0) + 1);
+    });
+    return m;
+  }, [jobs]);
+
+  const compCounts = useMemo(() => {
+    const m = new Map();
+    jobs.forEach((j) => {
+      const c = isStipend(j) ? "Stipend / Internship" : compensationTier(j);
+      if (c) m.set(c, (m.get(c) || 0) + 1);
+    });
+    return m;
+  }, [jobs]);
 
   const set = (patch) => onChange({ ...value, ...patch });
   const hasActive =
@@ -2516,130 +2605,171 @@ function FilterSidebar({
           !isMobile && styles.filterToggleSection,
         )}
       >
-        <div className={styles.filterToggleRow}>
-          <div>
-            <p className={styles.filterToggleLabel}>Alumni Referral</p>
-            <p className={styles.filterToggleSub}>
-              Only jobs with verified alum referrals
-            </p>
+        <div className={styles.filterToggleGrid}>
+          <div className={styles.filterToggleRow}>
+            <div>
+              <p className={styles.filterToggleLabel}>Alumni Referral</p>
+              <p className={styles.filterToggleSub}>
+                Only jobs with verified alum referrals
+              </p>
+            </div>
+            <label className={styles.toggleSwitch}>
+              <input
+                type="checkbox"
+                checked={value.referralOnly}
+                onChange={() => set({ referralOnly: !value.referralOnly })}
+              />
+              <span className={styles.toggleSlider} />
+            </label>
           </div>
-          <label className={styles.toggleSwitch}>
-            <input
-              type="checkbox"
-              checked={value.referralOnly}
-              onChange={() => set({ referralOnly: !value.referralOnly })}
-            />
-            <span className={styles.toggleSlider} />
-          </label>
+
+          <div className={styles.filterToggleRow}>
+            <div>
+              <p className={styles.filterToggleLabel}>Freshers Welcome</p>
+              <p className={styles.filterToggleSub}>
+                Entry-level &amp; 0–1 year friendly roles
+              </p>
+            </div>
+            <label className={styles.toggleSwitch}>
+              <input
+                type="checkbox"
+                checked={value.freshersOnly}
+                onChange={() => set({ freshersOnly: !value.freshersOnly })}
+              />
+              <span className={styles.toggleSlider} />
+            </label>
+          </div>
+
+          <div className={styles.filterToggleRow}>
+            <div>
+              <p className={styles.filterToggleLabel}>Remote Eligible</p>
+              <p className={styles.filterToggleSub}>
+                Work-from-home &amp; hybrid opportunities
+              </p>
+            </div>
+            <label className={styles.toggleSwitch}>
+              <input
+                type="checkbox"
+                checked={value.remoteOnly}
+                onChange={() => set({ remoteOnly: !value.remoteOnly })}
+              />
+              <span className={styles.toggleSlider} />
+            </label>
+          </div>
         </div>
       </div>
 
-      {domainFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <div className={styles.filterSectionHeader}>
-            <span className={styles.filterSectionTitle}>
-              Domain / Specialty
+      <div className={styles.filterSection}>
+        <div className={styles.filterSectionHeader}>
+          <span className={styles.filterSectionTitle}>
+            Domain / Specialty
+          </span>
+          {value.domains.size > 0 && (
+            <span className={styles.filterSelectedTag}>
+              Selected {value.domains.size}
             </span>
-            {value.domains.size > 0 && (
-              <span className={styles.filterSelectedTag}>
-                Selected {value.domains.size}
-              </span>
-            )}
-          </div>
-          <div className={styles.filterList}>
-            {domainFacets.map(({ value: v, count }) => (
-              <FilterCheckbox
-                key={v}
-                checked={value.domains.has(v)}
-                onChange={() => set({ domains: toggleInSet(value.domains, v) })}
-                label={v}
-                count={count}
-              />
-            ))}
-          </div>
+          )}
         </div>
-      )}
-
-      {batchFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <span className={styles.filterSectionTitle}>Graduating Batch</span>
-          <div className={styles.filterPillGrid}>
-            {batchFacets.map(({ value: v }) => (
-              <FilterPillButton
-                key={v}
-                active={value.batch === v}
-                onClick={() => set({ batch: value.batch === v ? null : v })}
-              >
-                {v}
-              </FilterPillButton>
-            ))}
-          </div>
+        <div className={styles.filterList}>
+          {STATIC_DOMAINS.map((v) => (
+            <FilterCheckbox
+              key={v}
+              checked={value.domains.has(v)}
+              onChange={() => set({ domains: toggleInSet(value.domains, v) })}
+              label={v}
+              count={domainCounts.get(v.toLowerCase()) || 0}
+            />
+          ))}
         </div>
-      )}
+      </div>
 
-      {compFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <div className={styles.filterSectionHeader}>
-            <span className={styles.filterSectionTitle}>
-              Compensation Range
+      <div className={styles.filterSection}>
+        <span className={styles.filterSectionTitle}>Experience Level</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_EXPERIENCE.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.experience === v}
+              onClick={() => set({ experience: value.experience === v ? null : v })}
+            >
+              {v}
+            </FilterPillButton>
+          ))}
+        </div>
+      </div>
+
+      <div className={styles.filterSection}>
+        <span className={styles.filterSectionTitle}>Graduating Batch</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_BATCHES.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.batch === v}
+              onClick={() => set({ batch: value.batch === v ? null : v })}
+            >
+              {v}
+            </FilterPillButton>
+          ))}
+        </div>
+      </div>
+
+      <div className={styles.filterSection}>
+        <div className={styles.filterSectionHeader}>
+          <span className={styles.filterSectionTitle}>
+            Compensation Range
+          </span>
+          {value.comps.size > 0 && (
+            <span className={styles.filterSelectedTag}>
+              Selected {value.comps.size}
             </span>
-            {value.comps.size > 0 && (
-              <span className={styles.filterSelectedTag}>
-                Selected {value.comps.size}
-              </span>
-            )}
-          </div>
-          <div className={styles.filterList}>
-            {compFacets.map(({ value: v, count }) => (
-              <FilterCheckbox
-                key={v}
-                checked={value.comps.has(v)}
-                onChange={() => set({ comps: toggleInSet(value.comps, v) })}
-                label={v}
-                count={count}
-              />
-            ))}
-          </div>
+          )}
         </div>
-      )}
+        <div className={styles.filterList}>
+          {STATIC_COMPS.map((v) => (
+            <FilterCheckbox
+              key={v}
+              checked={value.comps.has(v)}
+              onChange={() => set({ comps: toggleInSet(value.comps, v) })}
+              label={v}
+              count={compCounts.get(v) || 0}
+            />
+          ))}
+        </div>
+      </div>
 
-      {locationFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <span className={styles.filterSectionTitle}>Primary Location</span>
-          <div className={styles.filterPillGrid}>
-            {locationFacets.map(({ value: v }) => (
-              <FilterPillButton
-                key={v}
-                active={value.location === v}
-                onClick={() =>
-                  set({ location: value.location === v ? null : v })
-                }
-              >
-                {v}
-              </FilterPillButton>
-            ))}
-          </div>
+      <div className={styles.filterSection}>
+        <span className={styles.filterSectionTitle}>Primary Location</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_LOCATIONS.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.location === v}
+              onClick={() =>
+                set({ location: value.location === v ? null : v })
+              }
+            >
+              {v}
+            </FilterPillButton>
+          ))}
         </div>
-      )}
+      </div>
 
-      {engagementFacets.length > 0 && (
-        <div className={cx(styles.filterSection, styles.filterSectionLast)}>
-          <span className={styles.filterSectionTitle}>Engagement Type</span>
-          <div className={styles.filterPillGrid}>
-            {engagementFacets.map(({ value: v }) => (
-              <FilterPillButton
-                key={v}
-                active={value.engagement === v}
-                onClick={() =>
-                  set({ engagement: value.engagement === v ? null : v })
-                }
-              >
-                {v}
-              </FilterPillButton>
-            ))}
-          </div>
+      <div className={cx(styles.filterSection, styles.filterSectionLast)}>
+        <span className={styles.filterSectionTitle}>Engagement Type</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_ENGAGEMENTS.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.engagement === v}
+              onClick={() =>
+                set({ engagement: value.engagement === v ? null : v })
+              }
+            >
+              {v}
+            </FilterPillButton>
+          ))}
         </div>
-      )}
+      </div>
     </div>
   );
 
@@ -2680,7 +2810,40 @@ function FilterSidebar({
 /* -------------------------------------------------------------------------- */
 export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const navigate = useNavigate();
-  const { jobs, setJobs, loading, loadingMore, hasMore, loadMore, error, reload } = usePosts();
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [sort, setSort] = useState("relevant");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const isMobile = useMediaQuery("(max-width: 767px)");
+  const [filters, setFilters] = useState(EMPTY_FILTERS); // applied
+  const [draft, setDraft] = useState(EMPTY_FILTERS); // mobile, until Apply
+  const [draftSort, setDraftSort] = useState("relevant"); // mobile, until Apply
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const serverParams = useMemo(() => {
+    const params = {
+      mode: sort === "recent" ? "latest" : "recommended",
+      sort,
+    };
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+    if (filters.referralOnly) params.referralOnly = "true";
+    if (filters.freshersOnly) params.freshersOnly = "true";
+    if (filters.remoteOnly) params.remoteOnly = "true";
+    if (filters.domains.size > 0) params.domains = Array.from(filters.domains).join(",");
+    if (filters.batch) params.batch = filters.batch;
+    if (filters.comps.size > 0) params.comps = Array.from(filters.comps).join(",");
+    if (filters.location) params.location = filters.location;
+    if (filters.engagement) params.engagement = filters.engagement;
+    if (filters.experience) params.experience = filters.experience;
+    return params;
+  }, [debouncedSearch, sort, filters]);
+
+  const { jobs, setJobs, loading, loadingMore, hasMore, loadMore, error, reload } =
+    usePosts(serverParams);
   const [loadedConversations, setLoadedConversations] = useState([]);
   const loadMoreRef = useRef(null);
 
@@ -2760,33 +2923,6 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [hasMore, loadingMore, loadMore]);
-  const [searchParams] = useSearchParams();
-  const [search, setSearch] = useState(() => searchParams.get("search") || "");
-
-  const targetPostId = searchParams.get("postId");
-
-  useEffect(() => {
-    const q = searchParams.get("search");
-    if (q !== null) {
-      setSearch(q);
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
-    if (!targetPostId || loading) return;
-    const el = document.querySelector(`[data-post-id="${targetPostId}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  }, [targetPostId, loading, jobs.length]);
-  const [sort, setSort] = useState("relevant");
-
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const isMobile = useMediaQuery("(max-width: 767px)");
-  const [filters, setFilters] = useState(EMPTY_FILTERS); // applied
-  const [draft, setDraft] = useState(EMPTY_FILTERS); // mobile, until Apply
-  const [draftSort, setDraftSort] = useState("relevant"); // mobile, until Apply
-
   const { showToast, Toast } = useToast();
 
   // Fetch real logged-in user profile for the left Profile Overview card
@@ -2898,16 +3034,30 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
         job.alumni?.name?.toLowerCase().includes(q) ||
         job.description?.toLowerCase().includes(q) ||
         job.skills?.some((s) => s.toLowerCase().includes(q));
+      const jobDomain = (job.domain || "").toLowerCase();
+      const jobLoc = (job.location || "").toLowerCase();
+      const jobEng = (engagementLabel(job) || "").toLowerCase();
+      const jobComp = isStipend(job) ? "Stipend / Internship" : compensationTier(job);
+      const jobExpText = `${job.experience || ""} ${job.eligibility || ""} ${job.description || ""}`.toLowerCase();
+      const matchesExp =
+        !filters.experience ||
+        (filters.experience.startsWith("Fresher") && (job.freshers || /0\s*-\s*1|fresher|entry/i.test(jobExpText))) ||
+        (filters.experience.startsWith("Junior") && /1\s*-\s*3|2\+|junior/i.test(jobExpText)) ||
+        (filters.experience.startsWith("Mid") && /3\s*-\s*5|mid/i.test(jobExpText)) ||
+        (filters.experience.startsWith("Senior") && /5\+|senior|lead|staff/i.test(jobExpText));
+
       return (
         matchesSearch &&
         (!filters.referralOnly || isReferralJob(job)) &&
+        (!filters.freshersOnly || Boolean(job.freshers)) &&
+        (!filters.remoteOnly || Boolean(job.remote) || jobLoc.includes("remote")) &&
         (filters.domains.size === 0 ||
-          (job.domain && filters.domains.has(job.domain))) &&
-        (!filters.batch || extractBatch(job) === filters.batch) &&
-        (filters.comps.size === 0 ||
-          filters.comps.has(compensationTier(job))) &&
-        (!filters.location || job.location === filters.location) &&
-        (!filters.engagement || engagementLabel(job) === filters.engagement)
+          [...filters.domains].some((d) => jobDomain.includes(d.toLowerCase()))) &&
+        (!filters.batch || (extractBatch(job) || "").includes(filters.batch)) &&
+        (filters.comps.size === 0 || (jobComp && filters.comps.has(jobComp))) &&
+        (!filters.location || jobLoc.includes(filters.location.toLowerCase())) &&
+        (!filters.engagement || jobEng === filters.engagement.toLowerCase()) &&
+        matchesExp
       );
     });
 
@@ -2991,54 +3141,80 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                   <div className={styles.profileImportantDetails}>
                     {profileHeadline && (
                       <div className={styles.profileDetailRow}>
-                        <span>Role</span>
-                        <strong>{profileHeadline}</strong>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Briefcase size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Role</span>
+                          <strong>{profileHeadline}</strong>
+                        </div>
                       </div>
                     )}
                     {profileDepartment && (
                       <div className={styles.profileDetailRow}>
-                        <span>Department</span>
-                        <strong>{profileDepartment}</strong>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <GraduationCap size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Department</span>
+                          <strong>{profileDepartment}</strong>
+                        </div>
                       </div>
                     )}
                     {profileData?.email && (
                       <div className={styles.profileDetailRow}>
-                        <span>Email</span>
-                        <strong>{profileData.email}</strong>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Mail size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Email</span>
+                          <strong>{profileData.email}</strong>
+                        </div>
                       </div>
                     )}
                     {profileData?.mobileNumber && (
                       <div className={styles.profileDetailRow}>
-                        <span>Phone</span>
-                        <strong>{profileData.mobileNumber}</strong>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Phone size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Phone</span>
+                          <strong>{profileData.mobileNumber}</strong>
+                        </div>
                       </div>
                     )}
                     {profileLocation && (
                       <div className={styles.profileDetailRow}>
-                        <span>Location</span>
-                        <strong>{profileLocation}</strong>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <MapPin size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Location</span>
+                          <strong>{profileLocation}</strong>
+                        </div>
                       </div>
                     )}
                     {profileCollege && (
                       <div className={styles.profileDetailRow}>
-                        <span>College</span>
-                        <strong>{profileCollege}</strong>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Building2 size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>College</span>
+                          <strong>{profileCollege}</strong>
+                        </div>
                       </div>
                     )}
                   </div>
 
-                  <div className={styles.profileStatsBox}>
-                    <div className={styles.profileStatRow}>
-                      <span>Portal Opportunities</span>
-                      <strong>{jobs.length}</strong>
-                    </div>
-                    {myPostsCount > 0 && (
+                  {myPostsCount > 0 && (
+                    <div className={styles.profileStatsBox}>
                       <div className={styles.profileStatRow}>
                         <span>Your Posts</span>
                         <strong>{myPostsCount}</strong>
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   <button
                     type="button"

@@ -299,15 +299,185 @@ export const createPost = async (
 // GET POSTS
 // =============================================
 
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function parsePackageLpa(pkg: unknown): number | null {
+  if (!pkg) return null;
+  const s = String(pkg).toLowerCase().replace(/,/g, "");
+  if (/month|\/\s*mo\b|\bpm\b|p\.m|stipend|week|hour|\bday\b/i.test(s)) return null;
+  const matches = s.match(/\d+(\.\d+)?/g);
+  if (!matches) return null;
+  const nums = matches.map(Number).filter((n) => !Number.isNaN(n));
+  if (!nums.length) return null;
+  const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
+  if (/lpa|lakh|lac/.test(s)) return avg;
+  if (avg >= 1000) return avg / 100000;
+  return avg;
+}
+
+function getCompTier(post: any): string | null {
+  const pkg = String(post?.package || "");
+  if (
+    post?.type === "Internship" ||
+    /month|\/\s*mo\b|\bpm\b|p\.m|stipend|week|hour|\bday\b/i.test(pkg)
+  ) {
+    return "Stipend / Internship";
+  }
+  const val = parsePackageLpa(pkg);
+  if (val == null) return null;
+  if (val < 10) return "6 – 10 LPA (Standard Tier)";
+  if (val < 15) return "10 – 15 LPA (Dream Tier)";
+  return "15+ LPA (Super Dream)";
+}
+
+function buildPostFilterQuery(query: Request["query"]): Record<string, unknown> {
+  const andConditions: Record<string, unknown>[] = [];
+
+  const search = String(query.search || "").trim();
+  if (search) {
+    const rx = new RegExp(escapeRegex(search), "i");
+    andConditions.push({
+      $or: [
+        { title: rx },
+        { content: rx },
+        { role: rx },
+        { company: rx },
+        { location: rx },
+        { eligibility: rx },
+        { skills: rx },
+        { tags: rx },
+      ],
+    });
+  }
+
+  if (query.referralOnly === "true") {
+    andConditions.push({
+      $or: [
+        { referralAvailable: true },
+        { highVolumeReferrals: true },
+        { directReferral: { $exists: true, $nin: [null, ""] } },
+        { pledge: { $exists: true, $nin: [null, ""] } },
+      ],
+    });
+  }
+
+  if (query.freshersOnly === "true") {
+    andConditions.push({ freshers: true });
+  }
+
+  if (query.remoteOnly === "true") {
+    andConditions.push({
+      $or: [{ remote: true }, { location: /remote/i }],
+    });
+  }
+
+  const domainsRaw = String(query.domains || "").trim();
+  if (domainsRaw) {
+    const domainList = domainsRaw
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean);
+    if (domainList.length > 0) {
+      andConditions.push({
+        $or: domainList.flatMap((d) => {
+          const rx = new RegExp(escapeRegex(d), "i");
+          return [
+            { domain: rx },
+            { role: rx },
+            { title: rx },
+            { content: rx },
+            { skills: rx },
+            { tags: rx },
+          ];
+        }),
+      });
+    }
+  }
+
+  const batch = String(query.batch || "").trim();
+  if (batch) {
+    const rx = new RegExp(escapeRegex(batch), "i");
+    andConditions.push({
+      $or: [{ batch: rx }, { eligibility: rx }],
+    });
+  }
+
+  const location = String(query.location || "").trim();
+  if (location) {
+    andConditions.push({ location: new RegExp(escapeRegex(location), "i") });
+  }
+
+  const engagement = String(query.engagement || "").trim();
+  if (engagement) {
+    if (/ppo/i.test(engagement)) {
+      andConditions.push({ type: /internship/i, ppo: true });
+    } else {
+      andConditions.push({ type: new RegExp(`^${escapeRegex(engagement)}$`, "i") });
+    }
+  }
+
+  const experience = String(query.experience || "").trim();
+  if (experience) {
+    if (experience.startsWith("Fresher")) {
+      andConditions.push({
+        $or: [
+          { freshers: true },
+          { experience: /0\s*-\s*1|fresher|entry/i },
+          { eligibility: /0\s*-\s*1|fresher|entry/i },
+          { content: /0\s*-\s*1|fresher|entry/i },
+        ],
+      });
+    } else if (experience.startsWith("Junior")) {
+      andConditions.push({
+        $or: [
+          { experience: /1\s*-\s*3|2\+|junior/i },
+          { eligibility: /1\s*-\s*3|2\+|junior/i },
+          { content: /1\s*-\s*3|2\+|junior/i },
+        ],
+      });
+    } else if (experience.startsWith("Mid")) {
+      andConditions.push({
+        $or: [
+          { experience: /3\s*-\s*5|mid/i },
+          { eligibility: /3\s*-\s*5|mid/i },
+          { content: /3\s*-\s*5|mid/i },
+        ],
+      });
+    } else if (experience.startsWith("Senior")) {
+      andConditions.push({
+        $or: [
+          { experience: /5\+|senior|lead|staff/i },
+          { eligibility: /5\+|senior|lead|staff/i },
+          { content: /5\+|senior|lead|staff/i },
+        ],
+      });
+    }
+  }
+
+  return andConditions.length > 0 ? { $and: andConditions } : {};
+}
+
 export const getPosts = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   try {
     const mode = String(req.query.mode || "recommended");
+    const sortParam = String(req.query.sort || "relevant");
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
     const skip = (page - 1) * limit;
+
+    const mongoFilter = buildPostFilterQuery(req.query);
+    const compsRaw = String(req.query.comps || "").trim();
+    const compsSet = new Set(
+      compsRaw
+        ? compsRaw
+            .split(",")
+            .map((c) => c.trim())
+            .filter(Boolean)
+        : []
+    );
 
     const userId = extractOptionalUserId(req.headers.authorization);
     const savedPostIds = new Set<string>();
@@ -318,19 +488,31 @@ export const getPosts = async (
       }
     }
 
-    if (mode === "latest") {
-      const [posts, total] = await Promise.all([
-        Post.find()
-          .populate("author", "name displayName email profilePic")
-          .populate("comments.user", "name displayName username profilePic")
-          .sort({ createdAt: -1 })
-          .skip(skip)
-          .limit(limit)
-          .lean(),
-        Post.countDocuments(),
-      ]);
+    if (mode === "latest" || sortParam === "recent" || sortParam === "likes" || sortParam === "deadline") {
+      const sortObj: Record<string, 1 | -1> =
+        sortParam === "likes"
+          ? { likes: -1, createdAt: -1 }
+          : sortParam === "deadline"
+            ? { deadline: 1, createdAt: -1 }
+            : { createdAt: -1 };
 
-      const enriched = posts.map((post: any) => ({
+      let posts = await Post.find(mongoFilter)
+        .populate("author", "name displayName email profilePic")
+        .populate("comments.user", "name displayName username profilePic")
+        .sort(sortObj)
+        .lean();
+
+      if (compsSet.size > 0) {
+        posts = posts.filter((p) => {
+          const tier = getCompTier(p);
+          return tier ? compsSet.has(tier) : false;
+        });
+      }
+
+      const total = posts.length;
+      const paged = posts.slice(skip, skip + limit);
+
+      const enriched = paged.map((post: any) => ({
         ...post,
         isLiked: Boolean(
           userId && post.likedBy?.some((id: any) => id.toString() === userId)
@@ -340,24 +522,31 @@ export const getPosts = async (
 
       res.status(200).json({
         success: true,
-        mode,
+        mode: sortParam === "recent" ? "latest" : mode,
         posts: enriched,
         page,
         limit,
         total,
-        hasMore: skip + posts.length < total,
+        hasMore: skip + enriched.length < total,
       });
       return;
     }
 
     const ctx = await buildUserRecommendationContext(userId);
 
-    const candidates = await Post.find()
+    let candidates = await Post.find(mongoFilter)
       .populate("author", "name displayName email profilePic")
       .populate("comments.user", "name displayName username profilePic")
       .sort({ createdAt: -1 })
       .limit(200)
       .lean();
+
+    if (compsSet.size > 0) {
+      candidates = candidates.filter((p) => {
+        const tier = getCompTier(p);
+        return tier ? compsSet.has(tier) : false;
+      });
+    }
 
     const scored = candidates.map((post) => {
       const { score, reason } = scorePostForUser(post, ctx);

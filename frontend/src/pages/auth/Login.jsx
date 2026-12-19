@@ -5,7 +5,7 @@ import {
     googleSignup,
 } from "../../api/auth";
 import { setSession } from "../../api/session";
-import { getLandingData } from "../../api/landing";
+import { getLandingData, getCachedLandingData } from "../../api/landing";
 import {
     User,
     Lock,
@@ -26,100 +26,6 @@ import { toast } from "react-toastify";
 import styles from "./Login.module.css";
 
 
-const alumni = [
-    {
-        id: 1,
-        name: "SAMUEL STEPHEN DEVA PAUL L",
-        role: "Product Designer",
-        company: "Adobe",
-        batch: "2019",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Sam.webp",
-    },
-    {
-        id: 2,
-        name: "SIDDHARTH MAGESH",
-        role: "Software Engineer",
-        company: "Google",
-        batch: "2020",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Sid.webp",
-    },
-    {
-        id: 3,
-        name: "PRANESH KUMAR V",
-        role: "Data Scientist",
-        company: "Microsoft",
-        batch: "2018",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Pranesh.webp",
-    },
-    {
-        id: 4,
-        name: "LEROY JESLYN",
-        role: "Product Manager",
-        company: "Amazon",
-        batch: "2017",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Leroy.webp",
-    },
-    {
-        id: 5,
-        name: "SRI HARI M",
-        role: "UX Researcher",
-        company: "Deloitte",
-        batch: "2021",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Srihari.webp",
-    },
-    {
-        id: 6,
-        name: "RAGESHWARAN HR",
-        role: "Cloud Engineer",
-        company: "AWS",
-        batch: "2018",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Rageshwaran.webp",
-    },
-    {
-        id: 7,
-        name: "MOHAMED YASIR A",
-        role: "Software Developer",
-        company: "Infosys",
-        batch: "2020",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Yasir.webp",
-    },
-    {
-        id: 8,
-        name: "VASANTHA RAJA S",
-        role: "Tech Lead",
-        company: "Zoho",
-        batch: "2016",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Vasanth.webp",
-    },
-    {
-        id: 9,
-        name: "GOKULRAMANAN V",
-        role: "AI Engineer",
-        company: "NVIDIA",
-        batch: "2022",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Gokul.webp",
-    },
-    {
-        id: 10,
-        name: "WAATSON J",
-        role: "Backend Engineer",
-        company: "Flipkart",
-        batch: "2019",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Watson.webp",
-    },
-];
-
-
 function Login() {
     const navigate = useNavigate();
     const location = useLocation();
@@ -135,23 +41,37 @@ function Login() {
     const [activeIndex, setActiveIndex] = useState(2);
 
     const [isHovered, setIsHovered] = useState(false);
-    const [alumniList, setAlumniList] = useState([]);
+    const cachedLanding = React.useMemo(() => getCachedLandingData(), []);
+    const cachedAlumni = React.useMemo(
+        () => (Array.isArray(cachedLanding?.showcaseAlumni) ? cachedLanding.showcaseAlumni.slice(0, 8) : []),
+        [cachedLanding]
+    );
+    const [alumniList, setAlumniList] = useState(cachedAlumni);
+    const [landingStats, setLandingStats] = useState(cachedLanding?.stats || null);
+    const [alumniLoading, setAlumniLoading] = useState(cachedAlumni.length === 0);
 
     useEffect(() => {
         let mounted = true;
         getLandingData()
             .then((data) => {
                 if (!mounted) return;
+                const payload = data?.data || data;
+                if (payload?.stats) {
+                    setLandingStats(payload.stats);
+                }
                 const list =
-                    Array.isArray(data?.showcaseAlumni) && data.showcaseAlumni.length > 0
-                        ? data.showcaseAlumni.slice(0, 8)
+                    Array.isArray(payload?.showcaseAlumni) && payload.showcaseAlumni.length > 0
+                        ? payload.showcaseAlumni.slice(0, 8)
                         : [];
                 if (list.length > 0) {
                     setAlumniList(list);
                     setActiveIndex((idx) => idx % list.length);
                 }
             })
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => {
+                if (mounted) setAlumniLoading(false);
+            });
         return () => {
             mounted = false;
         };
@@ -162,7 +82,11 @@ function Login() {
      * Move carousel forward.
      */
     const nextSlide = () => {
-        setActiveIndex((current) => (current + 1) % alumniList.length);
+        if (alumniList.length === 0) return;
+        setActiveIndex((current) => {
+            const safe = Number.isFinite(current) ? current : 0;
+            return (safe + 1) % alumniList.length;
+        });
     };
 
 
@@ -170,24 +94,30 @@ function Login() {
      * Move carousel backward.
      */
     const previousSlide = () => {
-        setActiveIndex(
-            (current) => (current - 1 + alumniList.length) % alumniList.length
-        );
+        if (alumniList.length === 0) return;
+        setActiveIndex((current) => {
+            const safe = Number.isFinite(current) ? current : 0;
+            return (safe - 1 + alumniList.length) % alumniList.length;
+        });
     };
 
 
     /*
-     * Automatically move every 5.5 seconds.
+     * Automatically move every 3 seconds when visible and not hovered.
      */
     useEffect(() => {
-        if (isHovered) return;
+        if (isHovered || alumniList.length === 0) return;
 
         const timer = setInterval(() => {
-            nextSlide();
+            if (typeof document !== "undefined" && document.hidden) return;
+            setActiveIndex((current) => {
+                const safe = Number.isFinite(current) ? current : 0;
+                return (safe + 1) % alumniList.length;
+            });
         }, 3000);
 
         return () => clearInterval(timer);
-    }, [isHovered]);
+    }, [isHovered, alumniList.length]);
 
     useEffect(() => {
         const error = searchParams.get("error");
@@ -517,8 +447,21 @@ function Login() {
 
 
                         <div className={styles["alumni-carousel"]}>
-
-                            {visibleCards.map((person) => {
+                            {alumniList.length === 0 && alumniLoading ? (
+                                <div
+                                    className={`${styles["alumni-card"]} ${styles["card-active"]}`}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        color: "#fff",
+                                        fontWeight: 600,
+                                    }}
+                                >
+                                    Loading alumni...
+                                </div>
+                            ) : (
+                                visibleCards.map((person) => {
                                 const position = getRelativePosition(alumniList.indexOf(person));
                                 let cardClass = styles["alumni-card"];
 
@@ -577,7 +520,8 @@ function Login() {
 
                                     </article>
                                 );
-                            })}
+                            })
+                            )}
 
                         </div>
 
@@ -623,10 +567,16 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <Users size={25} />
+                            <span className={styles["stat-icon-box"]} aria-hidden="true">
+                                <Users size={19} />
+                            </span>
 
                             <div>
-                                <strong>250+</strong>
+                                <strong>
+                                    {landingStats
+                                        ? `${landingStats.alumniCount ?? 0}${landingStats.alumniSuffix || "+"}`
+                                        : "—"}
+                                </strong>
                                 <span>Alumni Network</span>
                             </div>
 
@@ -636,10 +586,16 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <BriefcaseBusiness size={25} />
+                            <span className={styles["stat-icon-box"]} aria-hidden="true">
+                                <BriefcaseBusiness size={19} />
+                            </span>
 
                             <div>
-                                <strong>50+</strong>
+                                <strong>
+                                    {landingStats?.companiesCount != null
+                                        ? `${landingStats.companiesCount}+`
+                                        : "—"}
+                                </strong>
                                 <span>Leading Companies</span>
                             </div>
 
@@ -651,11 +607,17 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <BarChart3 size={25} />
+                            <span className={styles["stat-icon-box"]} aria-hidden="true">
+                                <BarChart3 size={19} />
+                            </span>
 
                             <div>
-                                <strong>∞</strong>
-                                <span>Success Stories</span>
+                                <strong>
+                                    {landingStats?.opportunitiesCount != null
+                                        ? `${landingStats.opportunitiesCount}+`
+                                        : "—"}
+                                </strong>
+                                <span>Active Opportunities</span>
                             </div>
 
                         </div>

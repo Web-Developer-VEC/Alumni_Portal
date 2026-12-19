@@ -810,6 +810,8 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
     guestSpeakers: "",
   });
 
+  const [guestList, setGuestList] = useState([]);
+  const [guestInput, setGuestInput] = useState("");
   const [mediaList, setMediaList] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -842,6 +844,12 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           ? eventToEdit.guestSpeakers.join(", ")
           : "",
       });
+      setGuestList(
+        Array.isArray(eventToEdit.guestSpeakers)
+          ? eventToEdit.guestSpeakers.map((s) => String(s).trim()).filter(Boolean)
+          : []
+      );
+      setGuestInput("");
 
       // Extract all media items from event
       const initialMedia = [];
@@ -902,6 +910,8 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
         capacity: "",
         guestSpeakers: "",
       });
+      setGuestList([]);
+      setGuestInput("");
       setMediaList([]);
     }
     setError("");
@@ -1047,12 +1057,13 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
       if (formData.capacity) {
         fd.append("capacity", formData.capacity);
       }
-      if (formData.guestSpeakers) {
-        const speakers = formData.guestSpeakers
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        speakers.forEach((s) => fd.append("guestSpeakers[]", s));
+      const pendingGuests = guestInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const speakers = Array.from(new Set([...guestList, ...pendingGuests]));
+      if (speakers.length > 0) {
+        fd.append("guestSpeakers", JSON.stringify(speakers));
       }
 
       // Find cover media file or image file for backend S3 single upload
@@ -1096,12 +1107,7 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           media: mediaUrls,
           gallery: mediaUrls,
           videos: videoUrls,
-          guestSpeakers: formData.guestSpeakers
-            ? formData.guestSpeakers
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean)
-            : [],
+          guestSpeakers: speakers,
         };
 
         // Cache in localStorage for persistence
@@ -1520,19 +1526,109 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
             </div>
           </div>
 
-          {/* GUEST SPEAKERS */}
+          {/* GUEST SPEAKERS & GUESTS (MULTIPLE) */}
           <div className="ev-form-group">
-            <label className="ev-form-label">Guest Speakers (Optional)</label>
-            <input
-              type="text"
-              name="guestSpeakers"
-              className="ev-form-input"
-              placeholder="e.g. Dr. K. Ramesh (Director), Ms. S. Priya (VP Tech)"
-              value={formData.guestSpeakers}
-              onChange={handleChange}
-            />
+            <label className="ev-form-label">Guest Speakers &amp; Guests (Optional)</label>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <input
+                type="text"
+                className="ev-form-input"
+                style={{ flex: 1 }}
+                placeholder="e.g. Dr. K. Ramesh (Director) — press Enter or click Add"
+                value={guestInput}
+                onChange={(e) => setGuestInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const items = guestInput
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    if (items.length > 0) {
+                      setGuestList((prev) => Array.from(new Set([...prev, ...items])));
+                      setGuestInput("");
+                    }
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const items = guestInput
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  if (items.length > 0) {
+                    setGuestList((prev) => Array.from(new Set([...prev, ...items])));
+                    setGuestInput("");
+                  }
+                }}
+                style={{
+                  padding: "10px 16px",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: "#800000",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                + Add Guest
+              </button>
+            </div>
+            {guestList.length > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                  marginTop: "10px",
+                }}
+              >
+                {guestList.map((guest, idx) => (
+                  <span
+                    key={`${guest}-${idx}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "5px 11px",
+                      borderRadius: "999px",
+                      background: "#fbf3e4",
+                      border: "1px solid #eadfd5",
+                      color: "#800000",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span>{guest}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${guest}`}
+                      onClick={() =>
+                        setGuestList((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "#800000",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        padding: 0,
+                        lineHeight: 1,
+                        fontSize: "14px",
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <span className="ev-form-hint">
-              Separate multiple speaker names with commas.
+              Add one or more guest speakers or chief guests (or paste comma-separated names).
             </span>
           </div>
 

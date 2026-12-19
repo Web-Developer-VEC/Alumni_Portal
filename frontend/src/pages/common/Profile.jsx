@@ -25,12 +25,15 @@ import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
+  Search,
+  SlidersHorizontal,
 } from "lucide-react";
 
 import styles from "./Profile.module.css";
 import postStyles from "../posts/post.module.css";
 import api from "../../api/api";
 import ThemeDropdown from "../../components/common/ThemeDropDown";
+import ProfileCard from "../../components/common/ProfileCard";
 import { getAlumniMemberById, getAlumniMembers } from "../../api/alumni";
 import {
   FontStyles,
@@ -1140,6 +1143,14 @@ const MemberProfileView = ({ memberId }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const initialMember = location.state?.member || null;
+  const sessionUser = useMemo(() => getSessionUser(), []);
+  const viewerRole = String(sessionUser?.role || "STUDENT").toUpperCase();
+  const viewerBasePath =
+    viewerRole === "ADMIN"
+      ? "/admin"
+      : viewerRole === "ALUMNI"
+        ? "/alumni"
+        : "/student";
 
   const [member, setMember] = useState(initialMember);
   const [memberPosts, setMemberPosts] = useState([]);
@@ -1147,6 +1158,10 @@ const MemberProfileView = ({ memberId }) => {
   const [postsLoading, setPostsLoading] = useState(true);
   const [memberError, setMemberError] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [postSearch, setPostSearch] = useState("");
+  const [postSort, setPostSort] = useState("newest");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [postTypeFilter, setPostTypeFilter] = useState("ALL");
 
   const { showToast, Toast } = useToast();
 
@@ -1180,8 +1195,59 @@ const MemberProfileView = ({ memberId }) => {
 
   useEffect(() => {
     setAvatarFailed(false);
+    setPostSearch("");
+    setPostSort("newest");
+    setFiltersOpen(false);
+    setPostTypeFilter("ALL");
     loadMemberProfile();
   }, [loadMemberProfile]);
+
+  const availablePostTypes = useMemo(() => {
+    const types = new Set();
+    memberPosts.forEach((p) => {
+      const t = (p.postType || p.category || p.type || "").trim();
+      if (t) types.add(t);
+    });
+    return ["ALL", ...Array.from(types)];
+  }, [memberPosts]);
+
+  const filteredMemberPosts = useMemo(() => {
+    const q = postSearch.trim().toLowerCase();
+    let list = memberPosts.filter((job) => {
+      if (postTypeFilter !== "ALL") {
+        const t = (job.postType || job.category || job.type || "").trim();
+        if (t !== postTypeFilter) return false;
+      }
+      if (!q) return true;
+      const haystack = [
+        job.title,
+        job.company,
+        job.location,
+        job.description,
+        job.content,
+        job.postType,
+        ...(Array.isArray(job.skills) ? job.skills : []),
+        ...(Array.isArray(job.tags) ? job.tags : []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+
+    list = [...list].sort((a, b) => {
+      if (postSort === "likes") {
+        const likesA = Number(a.likesCount ?? a.likes ?? 0);
+        const likesB = Number(b.likesCount ?? b.likes ?? 0);
+        if (likesB !== likesA) return likesB - likesA;
+      }
+      const dateA = new Date(a.createdAt || a.postedAt || 0).getTime();
+      const dateB = new Date(b.createdAt || b.postedAt || 0).getTime();
+      return dateB - dateA;
+    });
+
+    return list;
+  }, [memberPosts, postSearch, postSort, postTypeFilter]);
 
   if (memberLoading) {
     return (
@@ -1245,192 +1311,136 @@ const MemberProfileView = ({ memberId }) => {
   const industry = member.industry || "";
   const isVerified = Boolean(member.verified) || member.status === "APPROVED";
 
+  const memberForCard = {
+    ...member,
+    fullName,
+    profilePic: avatarUrl,
+    designation,
+    company,
+    programme,
+    department,
+    batch,
+    industry,
+    workLocation: member.workLocation || locationText,
+    email: emailText,
+    linkedInUrl,
+    skills: skillsList,
+    verified: isVerified,
+  };
+
+  const canMessageInApp =
+    viewerRole !== "ADMIN" &&
+    member.userId &&
+    String(member.userId) !== String(sessionUser?.id || sessionUser?._id || "");
+
   return (
     <div className={postStyles.page}>
       <FontStyles />
       <main className={postStyles.main}>
-        <div className={postStyles.container}>
-          <div className={styles.memberTopBar}>
-            <button
-              type="button"
-              className={styles.memberBackBtn}
-              onClick={() => navigate(-1)}
-            >
-              <ArrowLeft size={16} />
-              Back to Members
-            </button>
-          </div>
+        <div className={styles.splitPage}>
+          {/* LEFT SIDE – ProfileCard */}
+          <ProfileCard
+            user={memberForCard}
+            postsCount={memberPosts.length}
+            onMessage={
+              canMessageInApp
+                ? () =>
+                    navigate(
+                      `${viewerBasePath}/messages?userId=${encodeURIComponent(
+                        member.userId
+                      )}`
+                    )
+                : undefined
+            }
+          />
 
-          <div className={postStyles.homeTwoCol}>
-            {/* LEFT SIDE – Member Profile */}
-            <aside className={postStyles.leftProfileCol}>
-              <div className={postStyles.profileOverviewCard}>
-                <div className={`${postStyles.profileOverviewBody} ${styles.memberCardBody}`}>
-                  <div className={`${postStyles.profileTopRow} ${styles.memberTopRow}`} style={{ cursor: "default" }}>
-                    <div className={`${postStyles.profileAvatarWrap} ${styles.memberAvatarWrap}`}>
-                      {avatarUrl && !avatarFailed ? (
-                        <img
-                          src={avatarUrl}
-                          alt={fullName}
-                          className={postStyles.profileOverviewAvatar}
-                          onError={() => setAvatarFailed(true)}
-                        />
-                      ) : (
-                        <div className={postStyles.profileOverviewFallback}>
-                          {getMemberInitials(fullName)}
-                        </div>
-                      )}
-                      {isVerified && (
-                        <span
-                          className={postStyles.profileVerifiedDot}
-                          title="Verified Member"
-                        >
-                          <CheckCircle2 size={12} color="#ffffff" />
-                        </span>
-                      )}
-                    </div>
+          {/* RIGHT SIDE – Search, Sort, Gold Filters + Current JobCard UI */}
+          <section className={styles.splitRight}>
+            <div className={styles.splitTool}>
+              <input
+                type="search"
+                value={postSearch}
+                onChange={(e) => setPostSearch(e.target.value)}
+                placeholder="Search posts or tags…"
+                aria-label="Search posts"
+              />
+              <select
+                value={postSort}
+                onChange={(e) => setPostSort(e.target.value)}
+                aria-label="Sort posts"
+              >
+                <option value="newest">Newest</option>
+                <option value="likes">Most liked</option>
+              </select>
+              <button
+                type="button"
+                className={styles.splitFilterBtn}
+                onClick={() => setFiltersOpen((prev) => !prev)}
+              >
+                Filters
+              </button>
+            </div>
 
-                    <div className={postStyles.profileIdentity}>
-                      <h2 className={`${postStyles.profileOverviewName} ${styles.memberName}`}>{fullName}</h2>
-                      {(programme || batch) && (
-                        <p className={postStyles.profileBatchText}>
-                          {[programme, batch ? `Batch ${batch}` : ""].filter(Boolean).join(" • ")}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {headline && (
-                    <p className={styles.memberHeadline}>{headline}</p>
-                  )}
-
-                  <div className={styles.memberDetailsGrid}>
-                    {department && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Department</span>
-                        <strong>{department}</strong>
-                      </div>
-                    )}
-                    {batch && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Graduation</span>
-                        <strong>{batch}</strong>
-                      </div>
-                    )}
-                    {company && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Company</span>
-                        <strong>{company}</strong>
-                      </div>
-                    )}
-                    {designation && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Position</span>
-                        <strong>{designation}</strong>
-                      </div>
-                    )}
-                    {industry && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Industry</span>
-                        <strong>{industry}</strong>
-                      </div>
-                    )}
-                    {workExp && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Experience</span>
-                        <strong>{workExp}</strong>
-                      </div>
-                    )}
-                    {locationText && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Location</span>
-                        <strong>{locationText}</strong>
-                      </div>
-                    )}
-                    {phoneText && (
-                      <div className={styles.memberDetailBox}>
-                        <span>Phone</span>
-                        <strong>{phoneText}</strong>
-                      </div>
-                    )}
-                    {emailText && (
-                      <div className={`${styles.memberDetailBox} ${styles.memberDetailBoxFull}`}>
-                        <span>Email</span>
-                        <strong>{emailText}</strong>
-                      </div>
-                    )}
-                  </div>
-
-                  {aboutText && (
-                    <div className={styles.memberAboutSection}>
-                      <h3>About</h3>
-                      <p>{aboutText}</p>
-                    </div>
-                  )}
-
-                  {skillsList.length > 0 && (
-                    <div className={styles.memberSkillsSection}>
-                      <h3>Skills</h3>
-                      <div className={styles.memberSkillList}>
-                        {skillsList.map((skill) => (
-                          <span key={skill}>{skill}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {linkedInUrl && (
-                    <a
-                      href={linkedInUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={styles.memberLinkedinBtn}
+            {filtersOpen && (
+              <div className={styles.memberFilterBar}>
+                <span className={styles.memberFilterLabel}>POST TYPE:</span>
+                <div className={styles.memberFilterChips}>
+                  {availablePostTypes.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setPostTypeFilter(type)}
+                      className={`${styles.memberFilterChip} ${
+                        postTypeFilter === type ? styles.memberFilterChipActive : ""
+                      }`}
                     >
-                      <span>View LinkedIn Profile</span>
-                      <ExternalLink size={14} />
-                    </a>
-                  )}
-                </div>
-              </div>
-            </aside>
-
-            {/* RIGHT SIDE – Member Posts */}
-            <div className={postStyles.rightFeedCol}>
-              <div className={styles.memberPostsHeaderCard}>
-                <div className={styles.memberPostsHeaderLeft}>
-                  <FileText size={18} />
-                  <div>
-                    <h2>Posts by {fullName}</h2>
-                    <p>Opportunities, updates, and discussions shared by this member</p>
-                  </div>
-                </div>
-                <span className={styles.memberPostsBadge}>
-                  {memberPosts.length} {memberPosts.length === 1 ? "Post" : "Posts"}
-                </span>
-              </div>
-
-              {postsLoading ? (
-                <div className={styles.memberStateBox}>Loading posts...</div>
-              ) : memberPosts.length === 0 ? (
-                <div className={styles.memberEmptyPosts}>
-                  <FileText size={32} />
-                  <h3>No posts yet</h3>
-                  <p>{fullName} has not shared any posts yet.</p>
-                </div>
-              ) : (
-                <div className={postStyles.jobList}>
-                  {memberPosts.map((job) => (
-                    <JobCard
-                      key={job.id}
-                      job={job}
-                      conversations={[]}
-                      showToast={showToast}
-                    />
+                      {type === "ALL" ? "All Posts" : type}
+                    </button>
                   ))}
                 </div>
-              )}
-            </div>
-          </div>
+                {(postSearch || postTypeFilter !== "ALL" || postSort !== "newest") && (
+                  <button
+                    type="button"
+                    className={styles.memberFilterReset}
+                    onClick={() => {
+                      setPostSearch("");
+                      setPostSort("newest");
+                      setPostTypeFilter("ALL");
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+
+            {postsLoading ? (
+              <div className={styles.memberStateBox}>Loading posts...</div>
+            ) : filteredMemberPosts.length === 0 ? (
+              <div className={styles.memberEmptyPosts}>
+                <FileText size={32} />
+                <h3>
+                  {memberPosts.length === 0 ? "No posts yet" : "No posts match your search."}
+                </h3>
+                <p>
+                  {memberPosts.length === 0
+                    ? `${fullName} has not shared any posts yet.`
+                    : "Try adjusting your search or filter selection."}
+                </p>
+              </div>
+            ) : (
+              <div className={postStyles.jobList}>
+                {filteredMemberPosts.map((job) => (
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    conversations={[]}
+                    showToast={showToast}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       </main>
       <Toast />
