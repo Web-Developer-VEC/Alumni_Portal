@@ -1912,22 +1912,6 @@ const Navbar = () => {
 
 
 
-                <span>
-
-                  VEC CONNECT
-
-                </span>
-
-
-
-                <span>
-
-                  v1.0
-
-                </span>
-
-
-
               </div>
 
 
