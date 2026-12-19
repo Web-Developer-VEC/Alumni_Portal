@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { RefreshCw, Home, WifiOff, Wifi } from "lucide-react";
-import offlineVideo from "../../assets/offline-video.mp4";
+import { RefreshCw, WifiOff, Wifi } from "lucide-react";
 import styles from "./OfflinePage.module.css";
 
 const OfflinePage = () => {
@@ -10,7 +9,6 @@ const OfflinePage = () => {
     const [statusMessage, setStatusMessage] = useState("");
     const [justReconnected, setJustReconnected] = useState(false);
 
-    const videoRef = useRef(null);
     const hasReloadedRef = useRef(false);
 
     useEffect(() => {
@@ -48,17 +46,6 @@ const OfflinePage = () => {
         };
     }, []);
 
-    // Ensure video is always muted and plays cleanly when offline overlay mounts
-    useEffect(() => {
-        if (isOnline && !justReconnected) return;
-        const vid = videoRef.current;
-        if (vid) {
-            vid.muted = true;
-            vid.volume = 0;
-            vid.play().catch(() => {});
-        }
-    }, [isOnline, justReconnected]);
-
     if (isOnline && !justReconnected) {
         return null;
     }
@@ -81,10 +68,6 @@ const OfflinePage = () => {
         }
     };
 
-    const handleBackHome = () => {
-        window.location.assign("/");
-    };
-
     return (
         <div
             className={styles.overlay}
@@ -92,19 +75,6 @@ const OfflinePage = () => {
             aria-live="assertive"
             aria-label="Offline connection screen"
         >
-            <video
-                ref={videoRef}
-                className={styles.bgVideo}
-                src={offlineVideo}
-                autoPlay
-                loop
-                muted
-                playsInline
-                preload="auto"
-                aria-hidden="true"
-            />
-            <div className={styles.videoScrim} aria-hidden="true" />
-
             <main className={styles.centerContent}>
                 <div
                     className={`${styles.statusPill} ${
@@ -150,15 +120,6 @@ const OfflinePage = () => {
                     >
                         <RefreshCw size={16} />
                         <span>Try Again</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className={styles.secondaryBtn}
-                        onClick={handleBackHome}
-                    >
-                        <Home size={16} />
-                        <span>Back to Home</span>
                     </button>
                 </div>
             </main>
