@@ -27,6 +27,7 @@ import {
   ExternalLink,
   Search,
   SlidersHorizontal,
+  Camera,
 } from "lucide-react";
 
 import styles from "./Profile.module.css";
@@ -340,6 +341,8 @@ const OwnProfileView = () => {
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = React.useRef(null);
 
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -974,6 +977,45 @@ const OwnProfileView = () => {
     );
   }
 
+  const handlePhotoChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select a valid image file.");
+      return;
+    }
+
+    setUploadingPhoto(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    try {
+      const fd = new FormData();
+      fd.append("profilePic", file);
+      const response = await api.put(PROFILE_API, fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const result = extractProfile(response.data);
+      if (result.success === false) {
+        throw new Error(result.message || "Failed to update profile photo.");
+      }
+      await fetchProfile(false);
+      setSuccessMessage("Profile photo updated successfully.");
+      toast.success("Profile photo updated!");
+    } catch (err) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        "Failed to upload profile photo.";
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   /* =========================================================
      MAIN UI
   ========================================================= */
@@ -996,7 +1038,65 @@ const OwnProfileView = () => {
               )}
 
               <span className={styles.onlineDot} />
+
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoChange}
+                style={{ display: "none" }}
+                aria-label="Upload profile photo"
+              />
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={uploadingPhoto}
+                title="Change profile photo"
+                aria-label="Change profile photo"
+                style={{
+                  position: "absolute",
+                  right: "-4px",
+                  bottom: "-4px",
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "50%",
+                  border: "2px solid #ffffff",
+                  background: "#800000",
+                  color: "#ffffff",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: uploadingPhoto ? "wait" : "pointer",
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
+                }}
+              >
+                <Camera size={14} />
+              </button>
             </div>
+
+            {editing && (
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={uploadingPhoto}
+                style={{
+                  marginTop: "8px",
+                  padding: "5px 12px",
+                  borderRadius: "999px",
+                  border: "1px solid #eadfd9",
+                  background: "#fbf3e4",
+                  color: "#800000",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: uploadingPhoto ? "wait" : "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                }}
+              >
+                <Camera size={13} />
+                <span>{uploadingPhoto ? "Uploading..." : "Change Photo"}</span>
+              </button>
+            )}
 
             <h2>{displayName}</h2>
             <span className={styles.roleBadge}>{roleName}</span>

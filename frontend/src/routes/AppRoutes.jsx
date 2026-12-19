@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import { Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { getToken, getRole, getUser } from "../api/session";
 
 import LandingPage from "../pages/Landing/LandingPage";
@@ -61,8 +61,49 @@ const ProtectedRoute = ({ allowedRole, children }) => {
     return children;
 };
 
+const ROUTE_TITLES = {
+    "/": "VEC Connect | VEC Alumni Portal",
+    "/login": "Login | VEC Connect",
+    "/register": "Register | VEC Connect",
+    "/feedback": "Feedback | VEC Connect",
+};
+
+function RouteTitleUpdater() {
+    const { pathname } = useLocation();
+
+    useEffect(() => {
+        if (ROUTE_TITLES[pathname]) {
+            document.title = ROUTE_TITLES[pathname];
+            return;
+        }
+        const segments = pathname.split("/").filter(Boolean);
+        const section = segments[1] || "";
+        const map = {
+            "": "Home Feed | VEC Connect",
+            members: "Alumni Directory | VEC Connect",
+            gallery: "Gallery | VEC Connect",
+            events: "Events | VEC Connect",
+            profile: "Profile | VEC Connect",
+            notifications: "Notifications | VEC Connect",
+            messages: "Messages | VEC Connect",
+            createpost: "Create Post | VEC Connect",
+            mentor: "Mentorship | VEC Connect",
+            "alumni-approval": "Alumni Approvals | VEC Connect",
+            "post-approval": "Post Approvals | VEC Connect",
+        };
+        if (section === "events" && segments[2]) {
+            return; // EventDetails sets the specific event title
+        }
+        document.title = map[section] || "VEC Connect | Alumni Portal";
+    }, [pathname]);
+
+    return null;
+}
+
 function AppRoute() {
     return (
+        <>
+        <RouteTitleUpdater />
         <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<Login />} />
@@ -134,6 +175,7 @@ function AppRoute() {
             
             <Route path="*" element={<NotFound />} />
         </Routes>
+        </>
     );
 }
 

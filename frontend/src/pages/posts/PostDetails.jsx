@@ -1808,10 +1808,6 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
                 <span className={styles.postedAgo}>· {job.postedAgo}</span>
               )}
             </div>
-            <span className={styles.designationText}>
-              {job.alumni.designation}
-              {job.company ? ` at ${job.company}` : ""}
-            </span>
           </div>
         </div>
 

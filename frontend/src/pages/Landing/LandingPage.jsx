@@ -565,14 +565,15 @@ function AlumniRollingCard({ image, name, role }) {
 
 function EventCard({ ev }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const showImage = ev.image && !imgFailed;
+  const eventImg = ev.image || ev.imageUrl || "";
+  const showImage = Boolean(eventImg) && !imgFailed;
 
   return (
     <article className={s("event-card")}>
       <div className={s("event-media")}>
         {showImage ? (
           <img
-            src={ev.image}
+            src={eventImg}
             alt={ev.title}
             loading="lazy"
             onError={() => setImgFailed(true)}
@@ -1179,14 +1180,6 @@ function LandingPage() {
             </>
           )}
         </div>
-
-        {/* ---------- SCROLL PROGRESS (ATTACHED DIRECTLY TO HEADER) ---------- */}
-        <div
-          className={s("scroll-progress")}
-          style={{
-            transform: `scaleX(${getScrollProgress()})`,
-          }}
-        />
       </header>
 
       {/* =================================================
