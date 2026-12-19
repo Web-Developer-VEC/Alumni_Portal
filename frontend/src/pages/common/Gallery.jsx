@@ -204,6 +204,40 @@ const Gallery = () => {
         };
     }, []);
 
+    useEffect(() => {
+        if (!albums.length) return;
+        const params = new URLSearchParams(location.search);
+        const albumIdParam = params.get("albumId");
+        const imageIdParam = params.get("imageId");
+        const searchParam = (params.get("search") || "").trim().toLowerCase();
+
+        if (albumIdParam) {
+            const matchById = albums.find((a) => String(a.id) === String(albumIdParam));
+            if (matchById) {
+                setSelectedAlbumId(matchById.id);
+                if (imageIdParam && Array.isArray(matchById.photos)) {
+                    const imgIdx = matchById.photos.findIndex(
+                        (p) => String(p.id) === String(imageIdParam)
+                    );
+                    setPhotoIndex(imgIdx >= 0 ? imgIdx : null);
+                } else {
+                    setPhotoIndex(null);
+                }
+                return;
+            }
+        }
+
+        if (searchParam) {
+            const matchByTitle = albums.find((a) =>
+                String(a.title || "").toLowerCase().includes(searchParam)
+            );
+            if (matchByTitle) {
+                setSelectedAlbumId(matchByTitle.id);
+                setPhotoIndex(null);
+            }
+        }
+    }, [albums, location.search]);
+
     // If the user leaves /admin, editing is automatically disabled.
     useEffect(() => {
         if (!isAdmin) {

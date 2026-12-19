@@ -3031,6 +3031,8 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
         !q ||
         job.company?.toLowerCase().includes(q) ||
         job.role?.toLowerCase().includes(q) ||
+        job.alumni?.name?.toLowerCase().includes(q) ||
+        job.description?.toLowerCase().includes(q) ||
         job.skills?.some((s) => s.toLowerCase().includes(q));
       const jobDomain = (job.domain || "").toLowerCase();
       const jobLoc = (job.location || "").toLowerCase();
@@ -3278,13 +3280,14 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
               ) : (
                 <div className={styles.jobList}>
                   {visibleJobs.map((job) => (
-                    <JobCard
-                      key={job.id}
-                      job={job}
-                      conversations={effectiveConversations}
-                      onReport={onReport}
-                      showToast={showToast}
-                    />
+                    <div key={job.id} data-post-id={job.id}>
+                      <JobCard
+                        job={job}
+                        conversations={effectiveConversations}
+                        onReport={onReport}
+                        showToast={showToast}
+                      />
+                    </div>
                   ))}
                   {hasMore && (
                     <div

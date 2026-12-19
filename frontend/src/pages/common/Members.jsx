@@ -22,6 +22,8 @@ import {
 
 import styles from "./Members.module.css";
 
+const PROFILES_PER_PAGE = 10;
+
 function Members() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -53,7 +55,14 @@ function Members() {
     const [alumniList, setAlumniList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [imageErrors, setImageErrors] = useState({});
-    const [search, setSearch] = useState("");
+    const [search, setSearch] = useState(() => searchParams.get("search") || "");
+
+    useEffect(() => {
+        const q = searchParams.get("search");
+        if (q !== null) {
+            setSearch(q);
+        }
+    }, [searchParams]);
     const [activeFilter, setActiveFilter] = useState("All");
 
     const [selectedAlumni, setSelectedAlumni] = useState(null);
@@ -69,9 +78,9 @@ function Members() {
     const [selectedRole, setSelectedRole] = useState("All");
     const [selectedSkill, setSelectedSkill] = useState("All");
     const [page, setPage] = useState(1);
+    const [fetchedPage, setFetchedPage] = useState(1);
     const [hasMore, setHasMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
-    const loadMoreRef = useRef(null);
     const chatLookupRef = useRef(null);
 
     const buildChatLookup = useCallback(async () => {
@@ -139,7 +148,7 @@ function Members() {
         const fetchMembers = async () => {
             try {
                 setLoading(true);
-                const res = await getAlumniMembers({ page: 1, limit: 12 });
+                const res = await getAlumniMembers({ page: 1, limit: PROFILES_PER_PAGE });
                 if (isMounted) {
                     const list = Array.isArray(res?.data)
                         ? res.data
@@ -148,6 +157,7 @@ function Members() {
                         : [];
                     setAlumniList(list || []);
                     setPage(1);
+                    setFetchedPage(1);
                     setHasMore(Boolean(res?.hasMore));
                 }
             } catch (err) {
@@ -168,45 +178,21 @@ function Members() {
         };
     }, []);
 
-    const loadMoreAlumni = async () => {
-        if (loadingMore || !hasMore) return;
-        const nextPage = page + 1;
-        try {
-            setLoadingMore(true);
-            const res = await getAlumniMembers({ page: nextPage, limit: 12 });
-            const list = Array.isArray(res?.data)
-                ? res.data
-                : Array.isArray(res)
-                ? res
-                : [];
-            setAlumniList((prev) => {
-                const seen = new Set(prev.map((a) => a.id || a._id));
-                const fresh = list.filter((a) => !seen.has(a.id || a._id));
-                return [...prev, ...fresh];
-            });
-            setPage(nextPage);
-            setHasMore(Boolean(res?.hasMore));
-        } catch (err) {
-            console.error("Failed to load more alumni:", err);
-        } finally {
-            setLoadingMore(false);
-        }
-    };
-
     useEffect(() => {
-        const el = loadMoreRef.current;
-        if (!el || !hasMore) return;
-        const observer = new IntersectionObserver(
-            (entries) => {
-                if (entries[0]?.isIntersecting && !loadingMore) {
-                    loadMoreAlumni();
-                }
-            },
-            { rootMargin: "250px" }
-        );
-        observer.observe(el);
-        return () => observer.disconnect();
-    }, [hasMore, loadingMore, page]);
+        setPage(1);
+    }, [
+        search,
+        activeFilter,
+        selectedLocation,
+        selectedCompany,
+        selectedDepartment,
+        selectedProgramme,
+        selectedBatch,
+        selectedWorkExperience,
+        selectedIndustry,
+        selectedRole,
+        selectedSkill,
+    ]);
 
     useEffect(() => {
         if (!alumniList.length) return;
@@ -237,6 +223,8 @@ function Members() {
 
         if (match) {
             setSelectedAlumni(match);
+        } else if (location.state?.openProfile) {
+            setSelectedAlumni(location.state.openProfile);
         }
     }, [alumniList, searchParams, location.state]);
 
@@ -375,6 +363,61 @@ function Members() {
         selectedRole,
         selectedSkill,
     ]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredAlumni.length / PROFILES_PER_PAGE));
+    const safePage = Math.min(page, totalPages);
+
+    const paginatedAlumni = useMemo(() => {
+        const start = (safePage - 1) * PROFILES_PER_PAGE;
+        return filteredAlumni.slice(start, start + PROFILES_PER_PAGE);
+    }, [filteredAlumni, safePage]);
+
+    const handlePrevPage = () => {
+        if (safePage > 1) {
+            setPage(safePage - 1);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+    };
+
+    const handleNextPage = async () => {
+        if (loadingMore) return;
+        const nextPage = safePage + 1;
+        if (nextPage <= totalPages) {
+            setPage(nextPage);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            return;
+        }
+        if (!hasMore) return;
+
+        const nextBackendPage = fetchedPage + 1;
+        try {
+            setLoadingMore(true);
+            const res = await getAlumniMembers({
+                page: nextBackendPage,
+                limit: PROFILES_PER_PAGE,
+            });
+            const list = Array.isArray(res?.data)
+                ? res.data
+                : Array.isArray(res)
+                ? res
+                : [];
+            setAlumniList((prev) => {
+                const seen = new Set(prev.map((a) => a.id || a._id));
+                const fresh = list.filter((a) => !seen.has(a.id || a._id));
+                return [...prev, ...fresh];
+            });
+            setFetchedPage(nextBackendPage);
+            setHasMore(Boolean(res?.hasMore));
+            if (list.length > 0) {
+                setPage(nextPage);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+        } catch (err) {
+            console.error("Failed to load more alumni:", err);
+        } finally {
+            setLoadingMore(false);
+        }
+    };
 
     const clearFilters = () => {
         setSearch("");
@@ -590,7 +633,7 @@ function Members() {
                         </button>
                     </div>
                 ) : (
-                    filteredAlumni.map((alumni) => {
+                    paginatedAlumni.map((alumni) => {
                         const alumId = alumni.id || alumni._id || alumni.registerNumber;
                         const hasPhoto = alumni.profilePhoto && !imageErrors[alumId];
                         const alumniEmail = String(alumni.email || "")
@@ -716,18 +759,27 @@ function Members() {
                 )}
             </div>
 
-            {hasMore && (
-                <div
-                    ref={loadMoreRef}
-                    style={{
-                        display: "flex",
-                        justifyContent: "center",
-                        padding: "20px 0",
-                        color: "#6b7280",
-                        fontSize: "14px",
-                    }}
-                >
-                    {loadingMore ? "Loading more alumni..." : ""}
+            {!loading && filteredAlumni.length > 0 && (totalPages > 1 || hasMore) && (
+                <div className={styles["pagination-bar"]}>
+                    <button
+                        type="button"
+                        className={styles["pagination-btn"]}
+                        onClick={handlePrevPage}
+                        disabled={safePage <= 1 || loadingMore}
+                    >
+                        Previous
+                    </button>
+                    <span className={styles["pagination-info"]}>
+                        {hasMore ? `Page ${safePage}` : `Page ${safePage} of ${totalPages}`}
+                    </span>
+                    <button
+                        type="button"
+                        className={styles["pagination-btn"]}
+                        onClick={handleNextPage}
+                        disabled={loadingMore || (!hasMore && safePage >= totalPages)}
+                    >
+                        {loadingMore ? "Loading..." : "Next"}
+                    </button>
                 </div>
             )}
 

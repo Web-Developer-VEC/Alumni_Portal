@@ -3041,6 +3041,37 @@
     gap: 0.35rem;
     white-space: nowrap;
   }
+
+  .avatarWrap {
+    flex-shrink: 0;
+    width: 3.5rem;
+    height: 3.5rem;
+  }
+
+  .avatarImg,
+  .avatarFallback {
+    width: 3.5rem;
+    height: 3.5rem;
+    min-width: 3.5rem;
+    min-height: 3.5rem;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .avatarImg {
+    display: block;
+  }
+
+  .commentAvatar,
+  .startPostAvatar,
+  .startPostAvatarFallback {
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
 }
 
 @media (max-width: 650px) {
