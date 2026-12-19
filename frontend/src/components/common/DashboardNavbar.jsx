@@ -220,45 +220,49 @@ const Navbar = () => {
 
 
   const userEmail =
-
+    navProfile?.email ||
     user?.email ||
-
     user?.emailAddress ||
-
     user?.email_address ||
-
     "No email";
 
-
-
   const userDepartment =
-
     navProfile?.department ||
-
     user?.department ||
-
     user?.departmentName ||
-
     user?.department_name ||
-
     user?.dept ||
-
     "Department";
 
+  const userBatch =
+    navProfile?.batch ||
+    navProfile?.alumniProfile?.batch ||
+    user?.batch ||
+    user?.batchName ||
+    "Not specified";
 
+  const userDesignation =
+    navProfile?.designation ||
+    navProfile?.alumniProfile?.designation ||
+    user?.designation ||
+    navProfile?.currentStatus ||
+    user?.currentStatus ||
+    "Not specified";
+
+  const userJobPosition =
+    navProfile?.designation ||
+    navProfile?.alumniProfile?.designation ||
+    user?.jobPosition ||
+    user?.job_position ||
+    user?.designation ||
+    "Not specified";
 
   const userTeam =
-
     user?.team ||
-
     user?.teamName ||
-
     user?.team_name ||
-
     user?.batch ||
-
     user?.batchName ||
-
     "No team";
 
 
@@ -1600,202 +1604,66 @@ const Navbar = () => {
 
 
 
-              <div
-
-                className={
-
-                  styles.profileDetails
-
-                }
-
-              >
-
-
-
+              <div className={styles.profileDetails}>
                 {/* EMAIL */}
-
-
-
-                <div
-
-                  className={
-
-                    styles.detailItem
-
-                  }
-
-                >
-
-
-
-                  <div
-
-                    className={
-
-                      styles.detailIcon
-
-                    }
-
-                  >
-
+                <div className={styles.detailItem}>
+                  <div className={styles.detailIcon}>
                     <Mail size={16} />
-
                   </div>
-
-
-
                   <div>
-
-
-
-                    <span>
-
-                      Email
-
-                    </span>
-
-
-
-                    <strong>
-
-                      {userEmail}
-
-                    </strong>
-
-
-
+                    <span>Email</span>
+                    <strong>{userEmail}</strong>
                   </div>
-
-
-
                 </div>
 
-
-
-                {/* TEAM */}
-
-
-
-                <div
-
-                  className={
-
-                    styles.detailItem
-
-                  }
-
-                >
-
-
-
-                  <div
-
-                    className={
-
-                      styles.detailIcon
-
-                    }
-
-                  >
-
-                    <Users size={16} />
-
+                {/* BATCH (Student & Alumni only) */}
+                {(role === "STUDENT" || role === "ALUMNI") && (
+                  <div className={styles.detailItem}>
+                    <div className={styles.detailIcon}>
+                      <Calendar size={16} />
+                    </div>
+                    <div>
+                      <span>Batch</span>
+                      <strong>{userBatch}</strong>
+                    </div>
                   </div>
+                )}
 
-
-
-                  <div>
-
-
-
-                    <span>
-
-                      Team
-
-                    </span>
-
-
-
-                    <strong>
-
-                      {userTeam}
-
-                    </strong>
-
-
-
+                {/* DESIGNATION (Student) / JOB POSITION (Alumni) */}
+                {role === "STUDENT" && (
+                  <div className={styles.detailItem}>
+                    <div className={styles.detailIcon}>
+                      <UserCheck size={16} />
+                    </div>
+                    <div>
+                      <span>Designation</span>
+                      <strong>{userDesignation}</strong>
+                    </div>
                   </div>
+                )}
 
-
-
-                </div>
-
-
+                {role === "ALUMNI" && (
+                  <div className={styles.detailItem}>
+                    <div className={styles.detailIcon}>
+                      <UserCheck size={16} />
+                    </div>
+                    <div>
+                      <span>Job Position</span>
+                      <strong>{userJobPosition}</strong>
+                    </div>
+                  </div>
+                )}
 
                 {/* ROLE */}
-
-
-
-                <div
-
-                  className={
-
-                    styles.detailItem
-
-                  }
-
-                >
-
-
-
-                  <div
-
-                    className={
-
-                      styles.detailIcon
-
-                    }
-
-                  >
-
-                    <ShieldCheck
-
-                      size={16}
-
-                    />
-
+                <div className={styles.detailItem}>
+                  <div className={styles.detailIcon}>
+                    <ShieldCheck size={16} />
                   </div>
-
-
-
                   <div>
-
-
-
-                    <span>
-
-                      Role
-
-                    </span>
-
-
-
-                    <strong>
-
-                      {roleLabel} Member
-
-                    </strong>
-
-
-
+                    <span>Role</span>
+                    <strong>{roleLabel}</strong>
                   </div>
-
-
-
                 </div>
-
-
-
               </div>
 
 
