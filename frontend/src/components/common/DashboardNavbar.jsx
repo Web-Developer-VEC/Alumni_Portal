@@ -50,8 +50,6 @@ import {
 
 import VECLOGO from "../../assets/VEC_Logo.png";
 
-import Profile from "../../assets/profile.jpg";
-
 import { io } from "socket.io-client";
 import api from "../../api/api";
 import { clearSession, getToken, getUser } from "../../api/session";
@@ -79,6 +77,7 @@ const Navbar = () => {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [navProfile, setNavProfile] = useState(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -164,6 +163,22 @@ const Navbar = () => {
 
 
   const user = getUser();
+
+  const navAvatarSrc = navProfile?.profilePic || user?.profilePic || user?.photo || "";
+  const navDisplayName =
+    navProfile?.fullName || user?.displayName || user?.name || user?.email || "User";
+  const navInitials = String(navDisplayName)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join("")
+    .toUpperCase() || "U";
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [navAvatarSrc]);
 
 
 
@@ -1365,20 +1380,30 @@ const Navbar = () => {
 
 
             <div className={styles.avatar}>
-
-
-
-              <img
-
-                src={navProfile?.profilePic || user?.profilePic || user?.photo || Profile}
-
-                alt="Profile"
-
-                onError={(e) => {
-                  e.currentTarget.src = Profile;
-                }}
-
-              />
+              {navAvatarSrc && !avatarFailed ? (
+                <img
+                  src={navAvatarSrc}
+                  alt={navDisplayName}
+                  onError={() => setAvatarFailed(true)}
+                />
+              ) : (
+                <span
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    borderRadius: "50%",
+                    background: "#800000",
+                    color: "#ffffff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                  }}
+                >
+                  {navInitials}
+                </span>
+              )}
 
 
 
@@ -1504,17 +1529,30 @@ const Navbar = () => {
 
 
 
-                  <img
-
-                    src={navProfile?.profilePic || user?.profilePic || user?.photo || Profile}
-
-                    alt="Profile"
-
-                    onError={(e) => {
-                      e.currentTarget.src = Profile;
-                    }}
-
-                  />
+                  {navAvatarSrc && !avatarFailed ? (
+                    <img
+                      src={navAvatarSrc}
+                      alt={navDisplayName}
+                      onError={() => setAvatarFailed(true)}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        borderRadius: "50%",
+                        background: "#800000",
+                        color: "#ffffff",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: "18px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {navInitials}
+                    </span>
+                  )}
 
 
 

@@ -856,16 +856,6 @@ function Members() {
                                     </div>
                                 </div>
                             )}
-
-                            {selectedAlumni.phone && (
-                                <div className={styles["modal-detail"]}>
-                                    <Phone size={18} />
-                                    <div>
-                                        <span>Phone</span>
-                                        <strong>{selectedAlumni.phone}</strong>
-                                    </div>
-                                </div>
-                            )}
                         </div>
 
                         {selectedAlumni.skills?.length > 0 && (

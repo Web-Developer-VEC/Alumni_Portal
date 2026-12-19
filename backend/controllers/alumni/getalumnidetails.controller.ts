@@ -116,13 +116,13 @@ export const getAllAlumniDetails = async (req: Request, res: Response): Promise<
       const deptSkills = defaultSkills[al.department] || ["Engineering", "Problem Solving", "Collaboration"];
       const skills = (Array.isArray(al.skills) && al.skills.length > 0) ? al.skills : deptSkills;
 
+      const { mobileNumber: _omitMobile, ...safeAl } = al;
       return {
-        ...al,
+        ...safeAl,
         id: al._id.toString(),
         name: al.fullName || "Alumni Member",
         profilePhoto: al.profilePic || userPic || "",
         location: al.workLocation || al.city || al.state || "Chennai",
-        phone: al.mobileNumber || "",
         linkedIn: al.linkedInUrl || "https://linkedin.com",
         workExperience,
         skills,
@@ -298,7 +298,7 @@ export const getAlumniById = async (req: Request, res: Response): Promise<void> 
       profilePic: alumni?.profilePic || matchedUser?.profilePic || "",
       location:
         alumni?.workLocation || alumni?.city || alumni?.state || "Chennai",
-      phone: alumni?.mobileNumber || "",
+      mobileNumber: undefined,
       linkedIn: alumni?.linkedInUrl || "",
       workExperience,
     };

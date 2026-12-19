@@ -25,9 +25,15 @@ import {
   ExternalLink,
   Play,
   Film,
+  MessageCircle,
+  Send,
+  Search,
+  Mail,
 } from "lucide-react";
 
 import { getAllEvents } from "../../api/event";
+import { fetchConversations, sendMessageApi } from "../../api/messages";
+import { getToken } from "../../api/session";
 import "./eventdetails.css";
 
 /* =========================================================
@@ -178,9 +184,93 @@ function getDaysRemaining(dateValue) {
 
 function ShareModal({ event, url, onClose }) {
   const [copied, setCopied] = useState(false);
+  const [conversations, setConversations] = useState([]);
+  const [loadingChats, setLoadingChats] = useState(false);
+  const [chatQuery, setChatQuery] = useState("");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const [sentNotice, setSentNotice] = useState("");
+
+  const isLoggedIn = Boolean(getToken());
   const shareText = `Check out this event: ${event.title}\nVenue: ${event.venue || "Velammal Engineering College"}\n`;
   const encodedUrl = encodeURIComponent(url);
   const encodedText = encodeURIComponent(shareText);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let active = true;
+    setLoadingChats(true);
+    fetchConversations()
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        const normalized = list
+          .map((c) => {
+            const p = c.participant || c.otherUser || c.user || {};
+            const id = c._id || c.id;
+            const receiverId = p._id || p.id || c.participantId;
+            const name = p.fullName || p.displayName || p.name || c.name || "Alumni Member";
+            const avatar = p.profilePic || p.photo || "";
+            const tag = p.designation || p.department || p.role || "Member";
+            return { id, receiverId, name, avatar, tag };
+          })
+          .filter((c) => c.id || c.receiverId);
+        setConversations(normalized);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingChats(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLoggedIn]);
+
+  const filteredChats = useMemo(() => {
+    const q = chatQuery.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        String(c.tag || "").toLowerCase().includes(q)
+    );
+  }, [conversations, chatQuery]);
+
+  const toggleSelectChat = (chatKey) => {
+    setSelectedIds((prev) =>
+      prev.includes(chatKey) ? prev.filter((id) => id !== chatKey) : [...prev, chatKey]
+    );
+  };
+
+  const handleSendToChats = async () => {
+    if (selectedIds.length === 0 || sendingMsg) return;
+    setSendingMsg(true);
+    try {
+      const chosen = conversations.filter((c) =>
+        selectedIds.includes(c.id || c.receiverId)
+      );
+      const messageBody = `📅 *${event.title}*\n📍 ${event.venue || "Velammal Engineering College"}\n🔗 ${url}`;
+      await Promise.all(
+        chosen.map((c) =>
+          sendMessageApi({
+            conversationId: c.id,
+            receiverId: c.receiverId,
+            text: messageBody,
+          })
+        )
+      );
+      setSentNotice(`Sent to ${chosen.length} chat${chosen.length > 1 ? "s" : ""}!`);
+      setSelectedIds([]);
+      setTimeout(() => {
+        setSentNotice("");
+        onClose();
+      }, 1200);
+    } catch {
+      setSentNotice("Failed to send message.");
+    } finally {
+      setSendingMsg(false);
+    }
+  };
 
   const handleCopy = () => {
     navigator.clipboard.writeText(url).then(() => {
@@ -192,32 +282,22 @@ function ShareModal({ event, url, onClose }) {
   const shareApps = [
     {
       name: "WhatsApp",
-      icon: "💬",
-      bg: "#25D366",
+      icon: <MessageCircle size={18} />,
       href: `https://api.whatsapp.com/send?text=${encodedText}%20${encodedUrl}`,
     },
     {
       name: "LinkedIn",
-      icon: "💼",
-      bg: "#0A66C2",
+      icon: <Globe2 size={18} />,
       href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`,
     },
     {
       name: "Telegram",
-      icon: "✈️",
-      bg: "#229ED9",
+      icon: <Send size={18} />,
       href: `https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`,
     },
     {
-      name: "X (Twitter)",
-      icon: "🐦",
-      bg: "#1DA1F2",
-      href: `https://twitter.com/intent/tweet?text=${encodedText}&url=${encodedUrl}`,
-    },
-    {
       name: "Email",
-      icon: "✉️",
-      bg: "#EA4335",
+      icon: <Mail size={18} />,
       href: `mailto:?subject=${encodeURIComponent(event.title)}&body=${encodedText}%20${encodedUrl}`,
     },
   ];
@@ -232,7 +312,10 @@ function ShareModal({ event, url, onClose }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ev-share-modal-header">
-          <h3>Share Event</h3>
+          <div>
+            <h3>Share Event</h3>
+            <p className="ev-share-modal-title-preview">{event.title}</p>
+          </div>
           <button
             type="button"
             className="ev-share-modal-close"
@@ -243,7 +326,79 @@ function ShareModal({ event, url, onClose }) {
           </button>
         </div>
 
-        <p className="ev-share-modal-title-preview">{event.title}</p>
+        {isLoggedIn && (
+          <div className="ev-share-msg-section">
+            <div className="ev-share-section-label">
+              <MessageCircle size={14} />
+              <span>Send in VEC Messages</span>
+            </div>
+            <div className="ev-share-chat-search">
+              <Search size={14} />
+              <input
+                type="text"
+                value={chatQuery}
+                onChange={(e) => setChatQuery(e.target.value)}
+                placeholder="Search alumni or conversations..."
+              />
+            </div>
+            <div className="ev-share-chat-list">
+              {loadingChats ? (
+                <div className="ev-share-chat-empty">Loading conversations...</div>
+              ) : filteredChats.length === 0 ? (
+                <div className="ev-share-chat-empty">No conversations found</div>
+              ) : (
+                filteredChats.slice(0, 12).map((c) => {
+                  const key = c.id || c.receiverId;
+                  const isSelected = selectedIds.includes(key);
+                  const initials = String(c.name)
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w) => w[0])
+                    .join("")
+                    .toUpperCase();
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      onClick={() => toggleSelectChat(key)}
+                      className={`ev-share-chat-item ${isSelected ? "is-selected" : ""}`}
+                    >
+                      <span className="ev-share-chat-avatar">
+                        {c.avatar ? <img src={c.avatar} alt={c.name} /> : initials || "AL"}
+                      </span>
+                      <span className="ev-share-chat-info">
+                        <strong>{c.name}</strong>
+                        <small>{c.tag}</small>
+                      </span>
+                      <span className={`ev-share-chat-check ${isSelected ? "is-selected" : ""}`}>
+                        {isSelected && <Check size={12} />}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="ev-share-msg-footer">
+              {sentNotice && <span className="ev-share-sent-msg">{sentNotice}</span>}
+              <button
+                type="button"
+                className="ev-share-send-btn"
+                disabled={selectedIds.length === 0 || sendingMsg}
+                onClick={handleSendToChats}
+              >
+                <Send size={14} />
+                <span>
+                  {sendingMsg
+                    ? "Sending..."
+                    : selectedIds.length > 0
+                      ? `Send to ${selectedIds.length}`
+                      : "Select a chat"}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="ev-share-apps-grid">
           {shareApps.map((app) => (
@@ -255,12 +410,7 @@ function ShareModal({ event, url, onClose }) {
               className="ev-share-app-btn"
               onClick={onClose}
             >
-              <span
-                className="ev-share-app-icon"
-                style={{ background: `${app.bg}18`, color: app.bg }}
-              >
-                {app.icon}
-              </span>
+              <span className="ev-share-app-icon">{app.icon}</span>
               <span className="ev-share-app-label">{app.name}</span>
             </a>
           ))}

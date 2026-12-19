@@ -6,6 +6,26 @@ import Post from "../../models/post.js";
 import Event from "../../models/event.js";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
 
+/** Parse guest speakers from array, JSON string, or comma-separated string. */
+function parseGuestSpeakers(raw: unknown): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s).trim()).filter(Boolean);
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((s) => String(s).trim()).filter(Boolean);
+      }
+    } catch {
+      // Fallback to comma-separated parsing below
+    }
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+  return [];
+}
+
 /**
  * Get all posts waiting for HOD approval from pre_post collection.
  * Supports optional status query (?status=PENDING | APPROVED | REJECTED).
@@ -292,24 +312,8 @@ export const createHODEvent = async (req: Request, res: Response): Promise<void>
       imageUrl = await uploadFileToS3(file.buffer, fileName, file.mimetype);
     }
 
-    // Parse guest speakers
-    let speakers: string[] = [];
-    if (guestSpeakers) {
-      if (Array.isArray(guestSpeakers)) {
-        speakers = guestSpeakers.map((s) => String(s).trim()).filter(Boolean);
-      } else if (typeof guestSpeakers === "string") {
-        try {
-          const parsed = JSON.parse(guestSpeakers);
-          if (Array.isArray(parsed)) {
-            speakers = parsed.map((s) => String(s).trim()).filter(Boolean);
-          } else {
-            speakers = guestSpeakers.split(",").map((s) => s.trim()).filter(Boolean);
-          }
-        } catch {
-          speakers = guestSpeakers.split(",").map((s) => s.trim()).filter(Boolean);
-        }
-      }
-    }
+    const rawSpeakers = guestSpeakers ?? req.body["guestSpeakers[]"];
+    const speakers = parseGuestSpeakers(rawSpeakers);
 
     // Determine organizer
     const finalOrganizer =
@@ -435,19 +439,9 @@ export const updateHODEvent = async (req: Request, res: Response): Promise<void>
     if (category) event.category = category;
     if (capacity !== undefined) event.capacity = capacity ? Number(capacity) : null;
 
-    if (guestSpeakers) {
-      if (Array.isArray(guestSpeakers)) {
-        event.guestSpeakers = guestSpeakers.map((s) => String(s).trim()).filter(Boolean);
-      } else if (typeof guestSpeakers === "string") {
-        try {
-          const parsed = JSON.parse(guestSpeakers);
-          event.guestSpeakers = Array.isArray(parsed)
-            ? parsed.map((s) => String(s).trim()).filter(Boolean)
-            : guestSpeakers.split(",").map((s) => s.trim()).filter(Boolean);
-        } catch {
-          event.guestSpeakers = guestSpeakers.split(",").map((s) => s.trim()).filter(Boolean);
-        }
-      }
+    const rawSpeakers = guestSpeakers ?? req.body["guestSpeakers[]"];
+    if (rawSpeakers !== undefined) {
+      event.guestSpeakers = parseGuestSpeakers(rawSpeakers);
     }
 
     // Handle new image upload if provided
