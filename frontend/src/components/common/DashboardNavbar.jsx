@@ -33,6 +33,7 @@ import {
   MessageCircle,
 
   Plus,
+  LayoutDashboard,
 
   Image as ImageIcon,
 
@@ -55,11 +56,12 @@ import api from "../../api/api";
 import { clearSession, getToken, getUser } from "../../api/session";
 import { fetchNotifications } from "../../api/notifications";
 import { fetchConversations } from "../../api/messages";
-import { getAlumniMembers } from "../../api/alumni";
-import { getAllEvents } from "../../api/event";
-import { getGalleries } from "../../api/gallery";
+
+
+
 
 import styles from "./DashboardNavbar.module.css";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 
 
 
@@ -181,7 +183,7 @@ const Navbar = () => {
 
   const user = getUser();
 
-  const navAvatarSrc = navProfile?.profilePic || user?.profilePic || user?.photo || "";
+  const navAvatarSrc = resolveMediaUrl(navProfile?.profilePic || user?.profilePic || user?.photo || "");
   const navDisplayName =
     navProfile?.fullName || user?.displayName || user?.name || user?.email || "User";
   const navInitials = String(navDisplayName)
@@ -567,6 +569,13 @@ const Navbar = () => {
 
 
 
+      {
+        id: "dashboard",
+        label: "Dashboard",
+        icon: LayoutDashboard,
+        path: "/admin/dashboard",
+        type: "route",
+      },
       {
 
         id: "notifications",
@@ -964,88 +973,21 @@ const Navbar = () => {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Lazy-load global searchable datasets once when search is focused
+  // Search the full collections on the server after typing stops.
   useEffect(() => {
-    if (!searchFocused || globalSearchData.loaded || globalSearchData.loading) return;
-    const token = getToken();
-    if (!token) return;
-
-    let active = true;
-    setGlobalSearchData((prev) => ({ ...prev, loading: true }));
-
-    Promise.allSettled([
-      getAlumniMembers({ page: 1, limit: 100 }),
-      getAllEvents(),
-      getGalleries(),
-      api.get("/posts/feed", { params: { page: 1, limit: 30 } }),
-      fetchNotifications("all", 1, 20),
-    ]).then(([membersRes, eventsRes, galleriesRes, postsRes, notifRes]) => {
-      if (!active) return;
-
-      const membersRaw =
-        membersRes.status === "fulfilled"
-          ? membersRes.value?.data || membersRes.value || []
-          : [];
-      const eventsRaw =
-        eventsRes.status === "fulfilled"
-          ? eventsRes.value?.events || eventsRes.value?.data || eventsRes.value || []
-          : [];
-      const galleriesRaw =
-        galleriesRes.status === "fulfilled"
-          ? galleriesRes.value?.galleries || galleriesRes.value?.data || galleriesRes.value || []
-          : [];
-      const postsRaw =
-        postsRes.status === "fulfilled"
-          ? postsRes.value?.data?.posts || postsRes.value?.data?.data || []
-          : [];
-      const notifRaw =
-        notifRes.status === "fulfilled"
-          ? notifRes.value?.notifications || notifRes.value?.data || []
-          : [];
-
-      setGlobalSearchData({
-        members: Array.isArray(membersRaw) ? membersRaw : [],
-        events: Array.isArray(eventsRaw) ? eventsRaw : [],
-        galleries: Array.isArray(galleriesRaw) ? galleriesRaw : [],
-        posts: Array.isArray(postsRaw) ? postsRaw : [],
-        notifications: Array.isArray(notifRaw) ? notifRaw : [],
-        loaded: true,
-        loading: false,
-      });
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [searchFocused, globalSearchData.loaded, globalSearchData.loading]);
-
-  // Debounced backend member search for large directories
-  useEffect(() => {
-    const token = getToken();
-    if (!token || !searchFocused || debouncedQuery.length < 2) {
+    if (!searchFocused || debouncedQuery.length < 2 || !getToken()) {
+      setGlobalSearchData({ members: [], events: [], galleries: [], posts: [], notifications: [], loaded: false, loading: false });
       setLiveMembers([]);
       setMembersSearching(false);
       return;
     }
-
     let active = true;
-    setMembersSearching(true);
-    getAlumniMembers({ search: debouncedQuery, page: 1, limit: 8 })
-      .then((res) => {
-        if (!active) return;
-        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-        setLiveMembers(list);
-      })
-      .catch(() => {
-        if (active) setLiveMembers([]);
-      })
-      .finally(() => {
-        if (active) setMembersSearching(false);
-      });
-
-    return () => {
-      active = false;
-    };
+    setLiveMembers([]);
+    setGlobalSearchData(prev => ({ ...prev, loading: true }));
+    api.get("/search", { params: { q: debouncedQuery } })
+      .then(res => { if (active) setGlobalSearchData({ ...res.data, loaded: true, loading: false }); })
+      .catch(() => { if (active) setGlobalSearchData({ members: [], events: [], galleries: [], posts: [], notifications: [], loaded: true, loading: false }); });
+    return () => { active = false; };
   }, [debouncedQuery, searchFocused]);
 
   const normalizedQuery = debouncedQuery.trim().toLowerCase();
@@ -1191,7 +1133,7 @@ const Navbar = () => {
       const mRole = String(m.role || "").toUpperCase();
       const memberName = m.fullName || m.name || m.email || "Member";
       const memberId = m._id || m.id || m.userId;
-      const thumb = m.profilePic || m.profilePhoto || m.avatar || "";
+      const thumb = resolveMediaUrl(m.profilePic || m.profilePhoto || m.avatar || "");
       const subtitle =
         mRole === "STUDENT"
           ? [m.department, m.batch].filter(Boolean).join(" • ") || "Student"
@@ -1262,7 +1204,7 @@ const Navbar = () => {
     ...postSearchResults.map((p, idx) => {
       const postLabel = p.role || p.jobTitle || p.title || p.company || "Post";
       const postId = p._id || p.id || "";
-      const thumb = p.author?.profilePic || p.author?.avatar || "";
+      const thumb = resolveMediaUrl(p.author?.profilePic || p.author?.avatar || "");
       return {
         key: `post-${postId || idx}`,
         category: "Post",
@@ -1275,7 +1217,7 @@ const Navbar = () => {
         icon: FileText,
         onSelect: () =>
           navigateFromSearch(
-            `${basePath}?search=${encodeURIComponent(postLabel)}${postId ? `&postId=${encodeURIComponent(postId)}` : ""}`
+            postId ? `${basePath}#job-${encodeURIComponent(postId)}` : basePath
           ),
       };
     }),
@@ -1286,13 +1228,13 @@ const Navbar = () => {
       subtitle: n.message && n.title ? n.message : "Notification",
       thumb: "",
       icon: Bell,
-      onSelect: () => navigateFromSearch(`${basePath}/notifications`),
+      onSelect: () => navigateFromSearch(n.referenceId ? `${basePath}#job-${n.referenceId}` : `${basePath}/notifications`),
     })),
     ...navSearchResults.map((item) => ({
       key: `nav-${item.id}`,
       category: "Page",
       title: item.label,
-      subtitle: item.path,
+      subtitle: "",
       thumb: "",
       icon: item.icon,
       onSelect: () => handleSearchResult(item),
@@ -1614,7 +1556,7 @@ const Navbar = () => {
                         </span>
                         <span className={styles.searchResultText}>
                           <strong>{result.title}</strong>
-                          <small>{result.subtitle}</small>
+                          {result.subtitle && <small>{result.subtitle}</small>}
                         </span>
                         <span className={styles.searchResultBadge}>
                           {result.category}

@@ -120,10 +120,31 @@ export const uploadGalleryPhotos = async (
 // ======================================================
 
 export const getGalleryPhotos = async (
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> => {
   try {
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPagination) {
+      const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+      const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "9"), 10) || 9));
+      const skip = (page - 1) * limit;
+
+      const [total, galleries] = await Promise.all([
+        Gallery.countDocuments({}),
+        Gallery.find({}).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      ]);
+
+      res.status(200).json({
+        galleries,
+        page,
+        limit,
+        total,
+        hasMore: skip + galleries.length < total,
+      });
+      return;
+    }
+
     const galleries = await Gallery.find({}).sort({ createdAt: -1 });
 
     res.status(200).json({ galleries });

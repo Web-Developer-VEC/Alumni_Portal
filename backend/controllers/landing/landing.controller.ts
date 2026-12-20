@@ -14,17 +14,37 @@ const LANDING_CACHE_TTL_MS = 30_000;
 let cachedLandingPayload: Record<string, unknown> | null = null;
 let cachedLandingExpiresAt = 0;
 
+function shuffleArray<T>(list: T[]): T[] {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i]!;
+    arr[i] = arr[j]!;
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
 /**
  * Controller to fetch all data needed for the public Landing Page:
  * - Real Statistics (alumni count, events count, departments, years)
- * - Hero Featured Alumni Stack (limited to 5, public fields only)
- * - Alumni Showcase Marquee (limited to 12, public fields only)
+ * - Hero Featured Alumni Stack (randomized 5 alumni with profile photos)
+ * - Alumni Showcase Marquee (randomized up to 12 alumni with profile photos)
  * - Upcoming Events
  */
 export const getLandingPageData = async (_req: Request, res: Response): Promise<void> => {
   try {
     if (cachedLandingPayload && Date.now() < cachedLandingExpiresAt) {
-      res.status(200).json(cachedLandingPayload);
+      const pool = Array.isArray((cachedLandingPayload as any)._alumniPool)
+        ? (cachedLandingPayload as any)._alumniPool
+        : [];
+      const randomized = shuffleArray(pool).slice(0, 12);
+      const { _alumniPool: _omit, ...publicCached } = cachedLandingPayload as any;
+      res.status(200).json({
+        ...publicCached,
+        heroAlumni: randomized.slice(0, 5),
+        showcaseAlumni: randomized,
+      });
       return;
     }
     // 1. Fetch Events from MongoDB
@@ -53,45 +73,55 @@ export const getLandingPageData = async (_req: Request, res: Response): Promise<
       };
     });
 
-    // 2. Fetch ONLY approved ALUMNI profiles from MongoDB (limited to 12 for showcase, 5 for hero)
+    // 2. Fetch ONLY approved ALUMNI profiles who have a profile photo/logo
     const alumniUsers = await User.find({
       role: "ALUMNI",
       status: "APPROVED",
       isActive: { $ne: false },
     })
-      .select("email")
+      .select("email profilePic")
       .lean();
-    const alumniEmailSet = new Set(
-      alumniUsers.map((u) => (u.email || "").toLowerCase().trim()).filter(Boolean)
+    const userPicMap = new Map<string, string>(
+      alumniUsers
+        .map((u) => [String(u.email || "").toLowerCase().trim(), String(u.profilePic || "").trim()] as [string, string])
+        .filter(([email]) => Boolean(email))
     );
-    const alumniEmails = Array.from(alumniEmailSet);
+    const alumniEmails = Array.from(userPicMap.keys());
 
     const alumniFromDb =
       alumniEmails.length > 0
         ? await alumniprofile
-            .find({ email: { $in: alumniEmails } })
-            .select("fullName designation company batch department profilePic")
-            .sort({ createdAt: -1 })
-            .limit(12)
+            .find({
+              email: { $in: alumniEmails },
+              profilePic: { $exists: true, $nin: ["", null] },
+            } as any)
+            .select("email fullName designation company batch department profilePic")
             .lean()
         : [];
 
-    const formattedAlumni = alumniFromDb.map((al: any) => {
-      const companyPart = al.company ? ` @ ${al.company}` : "";
-      const roleText = al.designation ? `${al.designation}${companyPart}` : (al.company || "Alumni Member");
-      const batchText = al.batch ? (al.batch.startsWith("Batch") ? al.batch : `Batch of ${al.batch.split("-")[0] || al.batch}`) : "Alumni";
-      const image = al.profilePic || "";
+    const formattedAlumniPool = alumniFromDb
+      .map((al: any) => {
+        const emailKey = String(al.email || "").toLowerCase().trim();
+        const image = String(al.profilePic || userPicMap.get(emailKey) || "").trim();
+        if (!image) return null;
 
-      return {
-        id: al._id.toString(),
-        name: al.fullName || "Alumni Member",
-        role: roleText,
-        batch: batchText,
-        company: al.company || "",
-        department: al.department || "",
-        image,
-      };
-    });
+        const companyPart = al.company ? ` @ ${al.company}` : "";
+        const roleText = al.designation ? `${al.designation}${companyPart}` : (al.company || "Alumni Member");
+        const batchText = al.batch ? (al.batch.startsWith("Batch") ? al.batch : `Batch of ${al.batch.split("-")[0] || al.batch}`) : "Alumni";
+
+        return {
+          id: al._id.toString(),
+          name: al.fullName || "Alumni Member",
+          role: roleText,
+          batch: batchText,
+          company: al.company || "",
+          department: al.department || "",
+          image,
+        };
+      })
+      .filter(Boolean);
+
+    const formattedAlumni = shuffleArray(formattedAlumniPool).slice(0, 12);
 
     // 3. Compute dynamic statistics
     const totalAlumni = alumniUsers.length;
@@ -125,7 +155,10 @@ export const getLandingPageData = async (_req: Request, res: Response): Promise<
       events: formattedEvents,
     };
 
-    cachedLandingPayload = payload;
+    cachedLandingPayload = {
+      ...payload,
+      _alumniPool: formattedAlumniPool,
+    };
     cachedLandingExpiresAt = Date.now() + LANDING_CACHE_TTL_MS;
 
     res.status(200).json(payload);

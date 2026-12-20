@@ -175,18 +175,19 @@
     position: relative;
 
     width: 100%;
-    max-width: 1000px;
+    max-width: 1040px;
     max-height: 90vh;
 
     overflow-y: auto;
 
-    padding: 28px;
+    padding: 0;
 
-    border-radius: 16px;
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
 
-    background: #ffffff;
+    background: #faf7f3;
 
-    box-shadow: 0 25px 70px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 32px 90px rgba(20, 8, 8, 0.42);
 
     scrollbar-width: thin;
     scrollbar-color: #7a1f2b transparent;
@@ -210,56 +211,94 @@
 ========================= */
 
 .album-header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 14px;
 
-    padding-right: 45px;
-    margin-bottom: 22px;
+    padding: 18px 68px 18px 26px;
+    background: #fbf3e4;
+    border-bottom: 1px solid #eadfd5;
 }
 
-.album-header span {
-    color: #f5b301;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 1px;
+.album-header-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+
+.album-header-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid #eadfd5;
+    color: #800000;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(128, 0, 0, 0.08);
+}
+
+.album-eyebrow {
+    display: block;
+    color: #800000;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
 }
 
 .album-header h2 {
-    margin: 3px 0 0;
-    color: #7a1f2b;
-    font-size: 22px;
+    margin: 2px 0 0;
+    color: #2a1a1a;
+    font-size: 21px;
+    font-weight: 800;
+    line-height: 1.25;
 }
 
 .album-count {
-    color: #888;
+    background: #ffffff;
+    border: 1px solid #eadfd5;
+    color: #800000;
     font-size: 12px;
+    font-weight: 700;
+    padding: 6px 14px;
+    border-radius: 999px;
+    white-space: nowrap;
 }
 
 .album-close {
     position: absolute;
-    top: 15px;
-    right: 15px;
+    top: 19px;
+    right: 20px;
+    z-index: 6;
 
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
 
     display: flex;
     align-items: center;
     justify-content: center;
 
-    border: none;
+    border: 1px solid #eadfd5;
     border-radius: 50%;
 
-    background: #f7f3eb;
-    color: #666;
+    background: #ffffff;
+    color: #5e4c49;
 
     cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
 
 .album-close:hover {
-    background: #7a1f2b;
+    background: #800000;
+    border-color: #800000;
     color: #ffffff;
+    transform: rotate(90deg);
 }
 
 /* =========================
@@ -269,7 +308,20 @@
 .album-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
+    grid-auto-flow: dense;
+    gap: 14px;
+    padding: 24px 26px 28px;
+}
+
+.album-photo-wrapper:first-child {
+    grid-column: span 2;
+    grid-row: span 2;
+}
+
+.album-photo-wrapper:first-child .album-photo {
+    aspect-ratio: auto;
+    height: 100%;
+    min-height: 260px;
 }
 
 .album-photo {
@@ -282,12 +334,20 @@
 
     overflow: hidden;
 
-    border: none;
-    border-radius: 9px;
+    border: 2px solid #ffffff;
+    border-radius: 16px;
 
-    background: #eee;
+    background: #efe7dd;
+    box-shadow: 0 6px 18px rgba(42, 26, 26, 0.08);
 
     cursor: pointer;
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.album-photo:hover {
+    transform: translateY(-3px);
+    border-color: #f5b301;
+    box-shadow: 0 14px 30px rgba(128, 0, 0, 0.16);
 }
 
 .album-photo img {

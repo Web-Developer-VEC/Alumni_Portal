@@ -24,6 +24,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 
 import styles from "./Login.module.css";
+import { SkeletonBox, SkeletonCircle } from "../../components/common/Skeleton";
 
 
 function Login() {
@@ -121,8 +122,25 @@ function Login() {
 
     useEffect(() => {
         const error = searchParams.get("error");
+        const statusParam = searchParams.get("status");
         const token = searchParams.get("token");
         const refreshToken = searchParams.get("refreshToken");
+
+        if (statusParam === "PENDING" || statusParam === "REJECTED") {
+            navigate("/register", {
+                replace: true,
+                state: {
+                    registrationStatus: {
+                        status: statusParam === "REJECTED" ? "rejected" : "pending",
+                        email: searchParams.get("email") || "",
+                        reason: searchParams.get("reason") || "",
+                        referenceId: searchParams.get("ref") || "—",
+                        firstName: searchParams.get("name") || "",
+                    },
+                },
+            });
+            return;
+        }
 
         // Google login failed
         if (error) {
@@ -332,8 +350,23 @@ function Login() {
                 "Login failed:",
                 error.response?.data || error
             );
-            // User is not registered
+            // User is pending / rejected or not registered
             if (error.response?.status === 403) {
+                const errData = error.response?.data || {};
+                if (errData.status === "PENDING" || errData.status === "REJECTED") {
+                    navigate("/register", {
+                        state: {
+                            registrationStatus: {
+                                status: errData.status === "REJECTED" ? "rejected" : "pending",
+                                email: errData.email || username,
+                                reason: errData.reason || "",
+                                referenceId: errData.referenceId || "—",
+                                firstName: errData.firstName || "",
+                            },
+                        },
+                    });
+                    return;
+                }
                 navigate("/register", {
                     state: {
                         username: username,
@@ -452,13 +485,17 @@ function Login() {
                                     className={`${styles["alumni-card"]} ${styles["card-active"]}`}
                                     style={{
                                         display: "flex",
+                                        flexDirection: "column",
                                         alignItems: "center",
                                         justifyContent: "center",
-                                        color: "#fff",
-                                        fontWeight: 600,
+                                        gap: 12,
+                                        padding: 16,
+                                        background: "#fff",
                                     }}
                                 >
-                                    Loading alumni...
+                                    <SkeletonCircle size={74} />
+                                    <SkeletonBox width="70%" height={14} />
+                                    <SkeletonBox width="52%" height={11} />
                                 </div>
                             ) : (
                                 visibleCards.map((person) => {

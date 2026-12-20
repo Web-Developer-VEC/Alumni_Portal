@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Home,
+  LayoutDashboard,
   UsersRound,
   Plus,
   Calendar,
@@ -182,6 +183,7 @@ const BottomNav = () => {
         return {
           left: [
             { id: "home", label: "Home", icon: Home, path: "/admin" },
+            { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, path: "/admin/dashboard" },
             { id: "members", label: "Members", icon: UsersRound, path: "/admin/members" }
           ],
           center: [{ id: "events", label: "Events", icon: Calendar, path: "/admin/events" }],

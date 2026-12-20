@@ -1,6 +1,6 @@
 import api from "./api";
 
-export const fetchNotifications = async (category = "all", page = 1, limit = 50) => {
+export const fetchNotifications = async (category = "all", page = 1, limit = 20) => {
   const res = await api.get("/notifications", {
     params: { category, page, limit },
   });

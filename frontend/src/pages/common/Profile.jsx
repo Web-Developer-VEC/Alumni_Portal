@@ -1,3 +1,6 @@
+import { confirmAction } from "../../components/common/PortalConfirm";
+import CustomSelect from "../../components/common/CustomSelect";
+import { ProfileSkeleton, FeedSkeleton } from "../../components/common/Skeleton";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -35,6 +38,7 @@ import postStyles from "../posts/post.module.css";
 import api from "../../api/api";
 import ThemeDropdown from "../../components/common/ThemeDropDown";
 import ProfileCard from "../../components/common/ProfileCard";
+import ReportUserButton from "../../components/reports/ReportUserButton";
 import { getAlumniMemberById, getAlumniMembers } from "../../api/alumni";
 import {
   FontStyles,
@@ -857,7 +861,7 @@ const OwnProfileView = () => {
 
   const handleDeleteOwnPost = async (postId) => {
     if (!postId) return;
-    if (!window.confirm("Are you sure you want to delete this post?")) return;
+    if (!await confirmAction("Are you sure you want to delete this post?")) return;
     try {
       await api.delete(`/general/posts/${postId}`);
       setProfile((prev) => ({
@@ -962,17 +966,8 @@ const OwnProfileView = () => {
 
   if (loading) {
     return (
-      <div className={styles.profilePage}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            minHeight: "60vh",
-          }}
-        >
-          Loading profile...
-        </div>
+      <div className={styles.profilePage} style={{ padding: "24px 16px" }}>
+        <ProfileSkeleton />
       </div>
     );
   }
@@ -1355,7 +1350,7 @@ const MemberProfileView = ({ memberId }) => {
         <FontStyles />
         <main className={postStyles.main}>
           <div className={postStyles.container}>
-            <div className={styles.memberStateBox}>Loading member profile...</div>
+            <ProfileSkeleton />
           </div>
         </main>
       </div>
@@ -1456,6 +1451,11 @@ const MemberProfileView = ({ memberId }) => {
 
           {/* RIGHT SIDE – Search, Sort, Gold Filters + Current JobCard UI */}
           <section className={styles.splitRight}>
+            {["STUDENT", "ALUMNI"].includes(viewerRole) && member.userId &&
+              String(member.userId) !== String(sessionUser?.id || sessionUser?._id || "") &&
+              <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+                <ReportUserButton userId={member.userId} />
+              </div>}
             <div className={styles.splitTool}>
               <input
                 type="search"
@@ -1464,14 +1464,15 @@ const MemberProfileView = ({ memberId }) => {
                 placeholder="Search posts or tags…"
                 aria-label="Search posts"
               />
-              <select
+              <CustomSelect
+                style={{ width: "auto", minWidth: 130 }}
                 value={postSort}
                 onChange={(e) => setPostSort(e.target.value)}
                 aria-label="Sort posts"
               >
                 <option value="newest">Newest</option>
                 <option value="likes">Most liked</option>
-              </select>
+              </CustomSelect>
               <button
                 type="button"
                 className={styles.splitFilterBtn}
@@ -1515,7 +1516,7 @@ const MemberProfileView = ({ memberId }) => {
             )}
 
             {postsLoading ? (
-              <div className={styles.memberStateBox}>Loading posts...</div>
+              <FeedSkeleton count={2} />
             ) : filteredMemberPosts.length === 0 ? (
               <div className={styles.memberEmptyPosts}>
                 <FileText size={32} />

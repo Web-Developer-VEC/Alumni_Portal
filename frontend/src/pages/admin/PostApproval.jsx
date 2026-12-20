@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { FeedSkeleton } from "../../components/common/Skeleton";
 import { createPortal } from "react-dom";
 import {
     ArrowRight,
@@ -19,15 +20,9 @@ import { toast } from "react-toastify";
 import styles from "./PostApproval.module.css";
 import postStyles from "../posts/post.module.css";
 import api from "../../api/api";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 
-const FILE_BASE = (api.defaults.baseURL || "").replace(/\/api\/?$/, "");
-
-const absUrl = (u) => {
-    if (!u) return null;
-    const clean = String(u).replace(/\\/g, "/");
-    if (/^https?:\/\//i.test(clean)) return clean;
-    return encodeURI(`${FILE_BASE}/${clean.replace(/^\/+/, "")}`);
-};
+const absUrl = (u) => resolveMediaUrl(u) || null;
 
 const isPdfUrl = (u) => /\.pdf(\?.*)?$/i.test(u || "");
 
@@ -277,10 +272,7 @@ const PostApproval = () => {
             </div>
 
             {loading ? (
-                <div className={styles["empty-state"]}>
-                    <Loader2 size={32} className={styles["spinner"]} />
-                    <h2>Loading pending posts...</h2>
-                </div>
+                <FeedSkeleton count={3} />
             ) : posts.length === 0 ? (
                 <div className={styles["empty-state"]}>
                     <div className={styles["empty-icon"]}>

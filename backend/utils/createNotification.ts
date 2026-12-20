@@ -3,6 +3,36 @@ import Notification, { type NotificationCategory } from "../models/Notification.
 import User, { type IUser } from "../models/User.js";
 import { getIO } from "../config/socket.js";
 
+export const MAX_NOTIFICATIONS_PER_USER = 20;
+
+/**
+ * Keep only the newest `keepCount` notifications per recipient and delete older ones.
+ */
+export const pruneExcessNotifications = async (
+  recipientIds: Types.ObjectId[],
+  keepCount = MAX_NOTIFICATIONS_PER_USER
+): Promise<void> => {
+  if (!recipientIds.length) return;
+  try {
+    await Promise.all(
+      recipientIds.map(async (recipientId) => {
+        const stale = await Notification.find({ recipient: recipientId })
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(keepCount)
+          .select("_id")
+          .lean();
+        if (stale.length > 0) {
+          await Notification.deleteMany({
+            _id: { $in: stale.map((d) => d._id) },
+          });
+        }
+      })
+    );
+  } catch (err) {
+    console.error("pruneExcessNotifications error:", err);
+  }
+};
+
 export interface CreateNotificationInput {
   recipientId: string | Types.ObjectId;
   recipientRole: "STUDENT" | "ALUMNI" | "ADMIN";
@@ -17,7 +47,8 @@ export interface CreateNotificationInput {
 }
 
 export const notifyUser = async (
-  input: CreateNotificationInput
+  input: CreateNotificationInput,
+  options: { throwOnError?: boolean } = {}
 ): Promise<void> => {
   try {
     const doc = await Notification.create({
@@ -47,8 +78,11 @@ export const notifyUser = async (
         populated
       );
     }
+
+    void pruneExcessNotifications([new Types.ObjectId(input.recipientId)]);
   } catch (err) {
     console.error("notifyUser error:", err);
+    if (options.throwOnError) throw err;
   }
 };
 
@@ -102,6 +136,10 @@ export const notifyUsersByRole = async (
         );
       }
     }
+
+    void pruneExcessNotifications(
+      recipients.map((r) => new Types.ObjectId(String(r._id)))
+    );
   } catch (err) {
     console.error("notifyUsersByRole error:", err);
   }

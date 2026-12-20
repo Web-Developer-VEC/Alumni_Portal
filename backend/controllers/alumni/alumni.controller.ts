@@ -5,6 +5,17 @@ import User from "../../models/User.js";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
 import { notifyUsersByRole } from "../../utils/createNotification.js";
 import crypto from "crypto"; 
+import { validAcademicPair, validProgrammeBatch } from "../../utils/academicCatalog.js";
+
+const contributionOptions = {
+  "Attend Alumni Events": "attendAlumniEvents",
+  "Mentor Current Students": "mentorStudents",
+  "Provide Internship Opportunities": "internshipOpportunities",
+  "Provide Job Opportunities": "jobOpportunities",
+  "Give Guest Lectures": "guestLectures",
+  "Support College Activities": "supportCollegeActivities",
+  "Make Donations": "donations",
+} as const;
 
 export const completeProfile = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -42,12 +53,30 @@ export const completeProfile = async (req: Request, res: Response): Promise<void
       res.status(400).json({ message: "Full Name and Mobile Number are required." });
       return;
     }
+    if (!validAcademicPair(programme, department) || !validProgrammeBatch(programme, batch)) {
+      res.status(400).json({ message: "Select a valid programme, department and batch" }); return;
+    }
+    let engagements: unknown = req.body.alumniEngagement ?? [];
+    try {
+      if (typeof engagements === "string") engagements = JSON.parse(engagements);
+    } catch { res.status(400).json({ message: "Invalid alumni contributions" }); return; }
+    if (!Array.isArray(engagements) || engagements.some(item => typeof item !== "string" || !Object.hasOwn(contributionOptions, item))) {
+      res.status(400).json({ message: "Invalid alumni contributions" }); return;
+    }
 
     // STEP 1: Check if the email exists in the users collection
     const baseUser = await User.findOne({ email });
     if (!baseUser) {
       res.status(404).json({ message: "User account not found. Please register first." });
       return; 
+    }
+    const resubmissionUser = res.locals.resubmissionUser as { _id: { toString(): string }; email: string } | undefined;
+    if (resubmissionUser) {
+      if (resubmissionUser._id.toString() !== baseUser._id.toString() || resubmissionUser.email !== email || baseUser.status !== "REJECTED") {
+        res.status(403).json({ message: "Invalid resubmission" }); return;
+      }
+    } else if (baseUser.status !== "PENDING" || baseUser.registrationResubmittedAt) {
+      res.status(403).json({ message: "Verify your email to resubmit a rejected application" }); return;
     }
 
     // STEP 2: Go to alumniprofile to find existing or create a new one
@@ -98,14 +127,25 @@ const hashedEmail = crypto.createHash("sha256").update(safeEmail).digest("hex").
     profile.pincode = pincode;
 
     profile.company = company;
+    profile.currentStatus = req.body.currentStatus || "";
     profile.designation = designation;
     profile.industry = industry;
     profile.workLocation = workLocation;
     profile.officialEmail = officialEmail;
     profile.linkedInUrl = linkedInUrl;
+    profile.contributions = Object.fromEntries(
+      Object.entries(contributionOptions).map(([label, key]) => [key, engagements.includes(label)])
+    ) as NonNullable<typeof profile.contributions>;
 
     // STEP 5: Save the profile to the database
     await profile.save();
+
+    if (resubmissionUser) {
+      baseUser.status = "PENDING";
+      baseUser.set("rejectReason", undefined);
+      baseUser.registrationResubmittedAt = new Date();
+      await baseUser.save();
+    }
 
     // STEP 6: Optionally keep User profilePic in sync
     if (profile.profilePic) {

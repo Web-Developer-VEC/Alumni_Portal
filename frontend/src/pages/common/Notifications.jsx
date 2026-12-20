@@ -10,6 +10,10 @@ import {
     UserPlus,
     Heart,
     ShieldCheck,
+    ShieldAlert,
+    AlertTriangle,
+    Megaphone,
+    Mic2,
     Calendar,
     Clock,
 } from "lucide-react";
@@ -20,6 +24,7 @@ import {
     markAllNotificationsReadApi,
 } from "../../api/notifications";
 import styles from "./Notifications.module.css";
+import { NotificationsSkeleton } from "../../components/common/Skeleton";
 
 const INITIAL_NOTIFICATIONS = [
     {
@@ -226,28 +231,44 @@ const getInitials = (name = "") =>
         .map((part) => part[0].toUpperCase())
         .join("");
 
-const getTypeIcon = (category) => {
+const getTypeMeta = (category, typeLabel = "") => {
+    const label = String(typeLabel || "").toLowerCase();
+    if (label.includes("warning")) {
+        return { Icon: AlertTriangle, badgeClass: "type_warning" };
+    }
+    if (label.includes("report") || label.includes("alert")) {
+        return { Icon: ShieldAlert, badgeClass: "type_alert" };
+    }
+    if (label.includes("announcement")) {
+        return { Icon: Megaphone, badgeClass: "type_posts" };
+    }
+    if (label.includes("speaker")) {
+        return { Icon: Mic2, badgeClass: "type_other" };
+    }
+    if (label.includes("event")) {
+        return { Icon: Calendar, badgeClass: "type_other" };
+    }
     switch (category) {
         case "posts":
-            return FileText;
+            return { Icon: FileText, badgeClass: "type_posts" };
         case "comments":
-            return MessageSquare;
+            return { Icon: MessageSquare, badgeClass: "type_comments" };
         case "likes":
-            return Heart;
+            return { Icon: Heart, badgeClass: "type_likes" };
         case "messages":
-            return MessageCircle;
+            return { Icon: MessageCircle, badgeClass: "type_messages" };
         case "approvals":
-            return ShieldCheck;
+            return { Icon: ShieldCheck, badgeClass: "type_approvals" };
         case "connections":
-            return UserPlus;
+            return { Icon: UserPlus, badgeClass: "type_connections" };
         default:
-            return Calendar;
+            return { Icon: Bell, badgeClass: "type_other" };
     }
 };
 
-const SenderAvatar = ({ name, avatar, category }) => {
+const SenderAvatar = ({ name, avatar, category, typeLabel }) => {
     const [imgFailed, setImgFailed] = useState(false);
-    const TypeIcon = getTypeIcon(category);
+    const { Icon: TypeIcon, badgeClass } = getTypeMeta(category, typeLabel);
 
     return (
         <div className={styles.avatarColumn}>
@@ -265,7 +286,7 @@ const SenderAvatar = ({ name, avatar, category }) => {
                     </div>
                 )}
                 <span
-                    className={`${styles.typeBadge} ${styles[`type_${category}`]}`}
+                    className={`${styles.typeBadge} ${styles[badgeClass] || styles.type_other}`}
                     aria-hidden="true"
                 >
                     <TypeIcon size={12} strokeWidth={2.2} />
@@ -290,23 +311,8 @@ const Notifications = () => {
     const filterTabs = getFilterTabsForRole(currentRole);
 
     const [notifications, setNotifications] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [activeFilter, setActiveFilter] = useState("all");
-    const [browserPerm, setBrowserPerm] = useState(() =>
-        typeof window !== "undefined" && "Notification" in window
-            ? window.Notification.permission
-            : "unsupported"
-    );
-
-    const handleEnableBrowserNotifications = async () => {
-        if (typeof window === "undefined" || !("Notification" in window)) return;
-        try {
-            const perm = await window.Notification.requestPermission();
-            setBrowserPerm(perm);
-        } catch (err) {
-            console.error("Notification permission error:", err);
-        }
-    };
-
     useEffect(() => {
         let mounted = true;
         fetchNotifications("all")
@@ -316,6 +322,9 @@ const Notifications = () => {
             })
             .catch((err) => {
                 console.error("Failed to load notifications:", err);
+            })
+            .finally(() => {
+                if (mounted) setLoading(false);
             });
         return () => {
             mounted = false;
@@ -334,7 +343,7 @@ const Notifications = () => {
             const mapped = mapApiNotification(notif);
             setNotifications((prev) => {
                 if (prev.some((n) => n.id === mapped.id)) return prev;
-                return [mapped, ...prev];
+                return [mapped, ...prev].slice(0, 20);
             });
         });
 
@@ -358,6 +367,9 @@ const Notifications = () => {
 
     const resolveTargetRoute = (item) => {
         let path = item.targetUrl;
+        // Older notifications may contain a role-specific prefix.
+        if (path) path = path.replace(/^\/(student|alumni|admin)(?=\/|#|$)/, "") || "/";
+        if (!path && item.referenceId && /event/i.test(item.typeLabel || "")) return `${basePath}/events/${encodeURIComponent(item.referenceId)}`;
         if (!path) {
             switch (item.category) {
                 case "messages":
@@ -392,7 +404,9 @@ const Notifications = () => {
         if (path === "" && item.referenceId) {
             return `${basePath}#job-${item.referenceId}`;
         }
-        return `${basePath}${path}`;
+        if (path.startsWith("#job-")) return `${basePath}${path}`;
+        if (!path.startsWith("/") || path.startsWith("//")) return basePath;
+        return path === "/" ? basePath : `${basePath}${path}`;
     };
 
     const handleMarkAsRead = async (item) => {
@@ -454,17 +468,6 @@ const Notifications = () => {
                             </div>
                         </div>
 
-                        {browserPerm === "default" && (
-                            <button
-                                type="button"
-                                className={styles.markAllBtn}
-                                onClick={handleEnableBrowserNotifications}
-                            >
-                                <Bell size={16} />
-                                <span>Enable Push</span>
-                            </button>
-                        )}
-
                         <button
                             type="button"
                             className={styles.markAllBtn}
@@ -509,7 +512,9 @@ const Notifications = () => {
                     className={styles.feedCard}
                     aria-label="Notification list"
                 >
-                    {filteredNotifications.length === 0 ? (
+                    {loading ? (
+                        <NotificationsSkeleton count={6} />
+                    ) : filteredNotifications.length === 0 ? (
                         <div className={styles.emptyState}>
                             <div className={styles.emptyIcon}>
                                 <Bell size={28} />
@@ -546,6 +551,7 @@ const Notifications = () => {
                                             name={item.senderName}
                                             avatar={item.senderAvatar}
                                             category={item.category}
+                                            typeLabel={item.typeLabel}
                                         />
 
                                         <div className={styles.contentColumn}>

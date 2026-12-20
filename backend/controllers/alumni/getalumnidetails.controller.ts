@@ -7,6 +7,7 @@ import {
   extractOptionalUserId,
   buildUserRecommendationContext,
   scoreAlumniForUser,
+  recordRecentImpressions,
 } from "../../service/recommendation.service.js";
 
 /**
@@ -120,6 +121,7 @@ export const getAllAlumniDetails = async (req: Request, res: Response): Promise<
       return {
         ...safeAl,
         id: al._id.toString(),
+        userId: matchedUser?._id ? String(matchedUser._id) : undefined,
         name: al.fullName || "Alumni Member",
         profilePhoto: al.profilePic || userPic || "",
         location: al.workLocation || al.city || al.state || "Chennai",
@@ -167,6 +169,14 @@ export const getAllAlumniDetails = async (req: Request, res: Response): Promise<
       recommended: rankedAlumni.slice(0, 4),
       data: pagedData,
     });
+
+    if (userId && !search) {
+      recordRecentImpressions(
+        "alumni",
+        userId,
+        pagedData.slice(0, 6).map((a: any) => String(a.id || a._id || ""))
+      );
+    }
   } catch (error) {
     console.error("getAllAlumniDetails Error:", error);
     res.status(500).json({

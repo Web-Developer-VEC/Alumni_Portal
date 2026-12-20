@@ -13,6 +13,25 @@ import profileRoutes from "./profile/profile.routes.js";
 import messageRoutes from "./message/message.routes.js";
 import notificationRoutes from "./notification/notification.routes.js";
 
+import { authenticate } from "../middleware/authenticate.js";
+import { submitUserReport } from "../controllers/HOD/userReports.controller.js";
+
+// Reject suspended accounts even on routes that also support public access.
+router.use((req, res, next) => {
+  if (req.path.startsWith("/auth/") || !req.headers.authorization?.startsWith("Bearer ")) { next(); return; }
+  void authenticate(req, res, () => {
+    if (res.locals.needsStudentOnboarding && req.path !== "/general/student-onboarding") {
+      res.status(403).json({ message: "Complete your student profile before continuing", code: "STUDENT_ONBOARDING_REQUIRED" });
+      return;
+    }
+    next();
+  });
+});
+import { globalSearch } from "../controllers/general/globalSearch.controller.js";
+import { academicCatalog, programmeDurations } from "../utils/academicCatalog.js";
+router.get("/academic-catalog", (_req, res) => { res.json({ catalog: academicCatalog, durations: programmeDurations }); });
+router.get("/search", authenticate, globalSearch);
+router.post("/user-reports", authenticate, submitUserReport);
 router.use("/event", eventRoutes);
 router.use("/events", eventRoutes);
 router.use("/posts", postRoutes);

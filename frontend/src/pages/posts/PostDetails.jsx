@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   Briefcase,
   GraduationCap,
@@ -8,6 +8,7 @@ import {
   Phone,
   MapPin,
   Building2,
+  Megaphone,
 } from "lucide-react";
 // import * as pdfjsLib from "pdfjs-dist";
 // import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -15,7 +16,10 @@ import heroBg from "../../assets/jobpostheroimg.jpg"
 import styles from "./post.module.css";
 
 import api from "../../api/api";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 import { getUser, getRole, getToken } from "../../api/session";
+import { FeedSkeleton, SkeletonBox, SkeletonCircle } from "../../components/common/Skeleton";
+import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
 import { fetchConversations, sendMessageApi } from "../../api/messages";
 
 // pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -31,16 +35,7 @@ function FontStyles() {
 /* -------------------------------------------------------------------------- */
 /*  API layer: GET /api/posts/  →  job objects used by the UI                 */
 /* -------------------------------------------------------------------------- */
-const FILE_BASE = (api.defaults.baseURL || "").replace(/\/api\/?$/, "");
-
-// Normalises stored paths: Windows backslashes (multer on Windows), leading
-// slashes, spaces, and prefixes relative paths with the API host.
-const absUrl = (u) => {
-  if (!u) return null;
-  const clean = String(u).replace(/\\/g, "/");
-  if (/^https?:\/\//i.test(clean)) return clean;
-  return encodeURI(`${FILE_BASE}/${clean.replace(/^\/+/, "")}`);
-};
+const absUrl = (u) => resolveMediaUrl(u) || null;
 
 const isPdfUrl = (u) => /\.pdf(\?.*)?$/i.test(u || "");
 const isDocUrl = (u) => /\.(pdf|docx?|pptx?|xlsx?|txt)(\?.*)?$/i.test(u || "");
@@ -79,6 +74,8 @@ const mapAuthor = (author) => {
       a.batch ||
       (a.graduationYear ? `Batch '${String(a.graduationYear).slice(-2)}` : ""),
     designation: a.designation || a.role || "Alumni",
+    company: a.company || "",
+    role: a.role || "",
     avatar: absUrl(a.avatar || a.profilePic || a.profileImage),
     verified: a.verified ?? true,
   };
@@ -88,11 +85,18 @@ function mapPostToJob(p) {
   const files = (p.fileUrls || []).map(absUrl).filter(Boolean);
   const pdf = files.find(isDocUrl);
   const images = files.filter((f) => !isDocUrl(f)); // all images, not just the first
-  const role = p.role || p.title;
-  const company = p.company || p.title;
+  const isAnnouncement =
+    String(p.author?.role || "").toUpperCase() === "ADMIN" ||
+    String(p.type || "").toLowerCase().includes("announcement") ||
+    (Array.isArray(p.skills) &&
+      p.skills.some((s) => /official announcement/i.test(String(s))));
+  const role = isAnnouncement ? null : p.role || p.title;
+  const company = isAnnouncement ? null : p.company || p.title;
 
   return {
     id: p._id,
+    isAnnouncement,
+    title: p.title || "",
     alumni: mapAuthor(p.author),
     postedAgo: timeAgo(p.createdAt),
     createdTs: p.createdAt ? new Date(p.createdAt).getTime() : 0,
@@ -1629,10 +1633,17 @@ function CommentText({ text }) {
 }
 
 function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
+  const navigate = useNavigate();
   const currentUser = getUser();
   const myId = currentUser?.id || currentUser?._id;
   const isAdmin =
     String(getRole() || currentUser?.role || "").toUpperCase() === "ADMIN";
+  const role = String(getRole() || currentUser?.role || "STUDENT").toUpperCase();
+  const openAuthor = () => {
+    if (!job.alumni.id) return;
+    const base = role === "ADMIN" ? "/admin" : role === "ALUMNI" ? "/alumni" : "/student";
+    navigate(`${base}/profile/${encodeURIComponent(job.alumni.id)}`);
+  };
   const [liked, setLiked] = useState(Boolean(job.liked));
   const [likes, setLikes] = useState(job.likes);
   const [saved, setSaved] = useState(Boolean(job.saved));
@@ -1785,7 +1796,7 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
       {/* ---------- Alumni header ---------- */}
       <div className={styles.cardHeader}>
         <div className={styles.cardHeaderLeft}>
-          <div className={styles.avatarWrap}>
+          <button type="button" className={styles.avatarWrap} onClick={openAuthor} disabled={!job.alumni.id} aria-label={`Open ${job.alumni.name}'s profile`}>
             {job.alumni.avatar ? (
               <img
                 src={job.alumni.avatar}
@@ -1797,10 +1808,10 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
                 {initials(job.alumni.name)}
               </div>
             )}
-          </div>
+          </button>
           <div className={styles.alumniInfo}>
             <div className={styles.alumniNameRow}>
-              <span className={styles.alumniName}>{job.alumni.name}</span>
+              <button type="button" className={styles.alumniName} onClick={openAuthor} disabled={!job.alumni.id}>{job.alumni.name}</button>
               {job.alumni.batch && (
                 <span className={styles.batchTag}>{job.alumni.batch}</span>
               )}
@@ -1808,6 +1819,7 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
                 <span className={styles.postedAgo}>· {job.postedAgo}</span>
               )}
             </div>
+            <div className={styles.authorWork}>{[...new Set([job.alumni.designation, job.alumni.company, job.alumni.role].filter(Boolean))].join(" · ")}</div>
           </div>
         </div>
 
@@ -1942,7 +1954,48 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
 
       {/* ---------- Body ---------- */}
       <div className={styles.cardBody}>
-        {!job.pdf && (job.company || job.role) && (
+        {job.isAnnouncement && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              padding: "12px 14px",
+              borderRadius: "14px",
+              background: "linear-gradient(135deg, #fbf3e4 0%, #fffdf9 100%)",
+              border: "1px solid #eadfd5",
+              borderLeft: "4px solid #800000",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  background: "#800000",
+                  color: "#ffd42a",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  letterSpacing: "0.03em",
+                  textTransform: "uppercase",
+                }}
+              >
+                <Megaphone size={12} />
+                <span>Official Announcement</span>
+              </span>
+            </div>
+            {job.title && (
+              <h3 className={styles.heroRoleHeading} style={{ margin: 0 }}>
+                {job.title}
+              </h3>
+            )}
+          </div>
+        )}
+
+        {!job.isAnnouncement && !job.pdf && (job.company || job.role) && (
           <div className={styles.heroBottomBar}>
             <div className={styles.heroTitleBlock}>
               {job.role && (
@@ -2024,6 +2077,7 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
           </div>
         )}
 
+
         {job.description && <ExpandableDescription text={job.description} />}
 
         {job.tags?.length > 0 && (
@@ -2060,14 +2114,16 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
           <MetaPill icon="code" label="Hiring Loop" value={job.hiringLoop} />
         </div>
 
-        {job.skills?.length > 0 && (
+        {job.skills?.filter((s) => !(job.isAnnouncement && /official announcement/i.test(String(s)))).length > 0 && (
           <div className={styles.skillsRow}>
             <span className={styles.skillsLabel}>Skills:</span>
-            {job.skills.map((s) => (
-              <span key={s} className={styles.skillChip}>
-                {s}
-              </span>
-            ))}
+            {job.skills
+              .filter((s) => !(job.isAnnouncement && /official announcement/i.test(String(s))))
+              .map((s) => (
+                <span key={s} className={styles.skillChip}>
+                  {s}
+                </span>
+              ))}
           </div>
         )}
 
@@ -2079,7 +2135,7 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
               rel="noopener noreferrer"
               className={styles.ctaBtn}
             >
-              <span>Apply Now</span>
+              <span>{job.isAnnouncement ? (job.applyLabel || "Open Announcement Link") : (job.applyLabel || "Apply Now")}</span>
               <Icon name="arrow_forward" className={styles.ctaIcon} />
             </a>
           </div>
@@ -2217,7 +2273,12 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
       {reportOpen && (
         <ReportModal
           onClose={() => setReportOpen(false)}
-          onSubmit={(payload) => {
+          onSubmit={async (payload) => {
+            try {
+              await api.post(`/posts/${job.id}/report`, payload);
+            } catch {
+              // Keep optimistic feedback if offline
+            }
             onReport?.(job.id, payload);
             setReportOpen(false);
             showToast("Report submitted for moderator review.");
@@ -2444,12 +2505,7 @@ function EmptyState({ onReset }) {
 }
 
 function LoadingState() {
-  return (
-    <div className={styles.emptyState}>
-      <span className={styles.pdfSpinner} />
-      <p className={styles.emptyText}>Loading opportunities…</p>
-    </div>
-  );
+  return <FeedSkeleton count={3} />;
 }
 
 function ErrorState({ message, onRetry }) {
@@ -2806,6 +2862,7 @@ function FilterSidebar({
 /* -------------------------------------------------------------------------- */
 export default function AlumniJobFeed({ onReport, conversations = [] }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sort, setSort] = useState("relevant");
@@ -2842,6 +2899,8 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     usePosts(serverParams);
   const [loadedConversations, setLoadedConversations] = useState([]);
   const loadMoreRef = useRef(null);
+  const handledHashRef = useRef("");
+  const pauseLoadMoreRef = useRef(false);
 
   useEffect(() => {
     if (conversations.length > 0 || !getToken()) return;
@@ -2876,41 +2935,82 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
 
   useEffect(() => {
     if (loading) return;
-    const hash = window.location.hash;
-    if (!hash || !hash.startsWith("#job-")) return;
+    const hash = location.hash;
+    if (!hash || !hash.startsWith("#job-")) {
+      handledHashRef.current = "";
+      return;
+    }
+    if (handledHashRef.current === hash) return;
+    handledHashRef.current = hash;
+
     const targetId = hash.slice(5);
+    pauseLoadMoreRef.current = true;
+
+    const finishScroll = () => {
+      // Clear #job- hash so future searches/reloads do not re-trigger scroll or reset search
+      navigate(`${location.pathname}${location.search}`, { replace: true });
+      const enableLoadMore = () => {
+        pauseLoadMoreRef.current = false;
+      };
+      // Only re-enable infinite scroll once the user scrolls or after layout settles
+      setTimeout(() => {
+        window.addEventListener("wheel", enableLoadMore, { once: true, passive: true });
+        window.addEventListener("touchmove", enableLoadMore, { once: true, passive: true });
+      }, 400);
+    };
+
     const scrollToTarget = () => {
       const el = document.getElementById(`job-${targetId}`);
       if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        finishScroll();
         return true;
       }
       return false;
     };
 
+    // Pin target post to the top of the feed so images/loadMore above never shift it
+    const existingIdx = jobs.findIndex((j) => String(j.id) === String(targetId));
+    if (existingIdx > 0) {
+      setJobs((prev) => {
+        const idx = prev.findIndex((j) => String(j.id) === String(targetId));
+        if (idx <= 0) return prev;
+        const target = prev[idx];
+        return [target, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+      });
+      setTimeout(() => {
+        if (!scrollToTarget()) finishScroll();
+      }, 80);
+      return;
+    }
+
     if (scrollToTarget()) return;
 
     api
-      .get("/posts/feed", { params: { mode: "latest", page: 1, limit: 100 } })
+      .get(`/posts/${encodeURIComponent(targetId)}`)
       .then((res) => {
-        const list = res.data?.posts || [];
+        const list = res.data?.post ? [res.data.post] : [];
         const mapped = list.map(mapPostToJob);
         setJobs((prev) => {
           const seen = new Set(prev.map((j) => j.id));
           const missing = mapped.filter((j) => !seen.has(j.id));
-          return missing.length > 0 ? [...prev, ...missing] : prev;
+          return missing.length > 0 ? [...missing, ...prev] : prev;
         });
-        setTimeout(scrollToTarget, 150);
+        setTimeout(() => {
+          if (!scrollToTarget()) finishScroll();
+        }, 120);
       })
-      .catch(() => {});
-  }, [loading, setJobs]);
+      .catch(() => {
+        finishScroll();
+      });
+  }, [loading, jobs, setJobs, location.hash, location.pathname, location.search, navigate]);
 
   useEffect(() => {
     const el = loadMoreRef.current;
     if (!el || !hasMore) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting && !loadingMore) {
+        if (entries[0]?.isIntersecting && !loadingMore && !pauseLoadMoreRef.current) {
           loadMore();
         }
       },
@@ -2940,6 +3040,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
         : "/student";
 
   const [profileData, setProfileData] = useState(sessionUser || null);
+  const [profileLoading, setProfileLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -2952,6 +3053,8 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
         }
       } catch {
         // Fallback gracefully to sessionUser if offline or unauthenticated
+      } finally {
+        if (active) setProfileLoading(false);
       }
     })();
     return () => {
@@ -3087,6 +3190,23 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
           <div className={styles.homeTwoCol}>
             {/* LEFT COLUMN: Profile Overview Card */}
             <aside className={styles.leftProfileCol}>
+              {profileLoading ? (
+                <div className={styles.profileOverviewCard} style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }} role="status" aria-label="Loading profile sidebar">
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <SkeletonCircle size={60} />
+                    <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <SkeletonBox width="70%" height={15} />
+                      <SkeletonBox width="48%" height={11} />
+                    </div>
+                  </div>
+                  <SkeletonBox width="100%" height={1} />
+                  <SkeletonBox width="88%" height={13} />
+                  <SkeletonBox width="74%" height={13} />
+                  <SkeletonBox width="82%" height={13} />
+                  <SkeletonBox width="64%" height={13} />
+                  <SkeletonBox width="100%" height={38} radius={12} />
+                </div>
+              ) : (
               <div className={styles.profileOverviewCard}>
                 <div className={styles.profileOverviewBody}>
                   <div
@@ -3221,6 +3341,7 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                   </button>
                 </div>
               </div>
+              )}
 
             </aside>
 
@@ -3286,18 +3407,11 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                     </div>
                   ))}
                   {hasMore && (
-                    <div
+                    <InfiniteScrollLoader
                       ref={loadMoreRef}
-                      style={{
-                        display: "flex",
-                        justifyContent: "center",
-                        padding: "16px 0",
-                        color: "#6b7280",
-                        fontSize: "14px",
-                      }}
-                    >
-                      {loadingMore ? "Loading more posts..." : ""}
-                    </div>
+                      loading={loadingMore}
+                      label="Loading more posts..."
+                    />
                   )}
                 </div>
               )}

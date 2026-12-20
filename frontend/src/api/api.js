@@ -30,6 +30,11 @@ api.interceptors.response.use(
     const originalRequest = error.config;
     const status = error.response?.status;
     const url = originalRequest?.url || "";
+    if (status === 403 && error.response?.data?.message === "Account access is suspended") {
+      clearSession();
+      if (window.location.pathname !== "/") window.location.href = "/";
+      return Promise.reject(error);
+    }
 
     const isAuthRoute =
       url.includes("/auth/login") ||

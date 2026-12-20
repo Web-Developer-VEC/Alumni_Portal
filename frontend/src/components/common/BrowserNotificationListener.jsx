@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import { io } from "socket.io-client";
 import { getRole, getToken, getUser } from "../../api/session";
 
@@ -47,7 +48,6 @@ const resolveNotificationRoute = (notif, role) => {
 };
 
 const BrowserNotificationListener = () => {
-    const location = useLocation();
     const navigate = useNavigate();
 
     const token = getToken();
@@ -55,15 +55,6 @@ const BrowserNotificationListener = () => {
     const currentRole = String(
         getRole() || currentUser?.role || "STUDENT"
     ).toUpperCase();
-
-    useEffect(() => {
-        if (!token) return;
-        if (typeof window !== "undefined" && "Notification" in window) {
-            if (window.Notification.permission === "default") {
-                window.Notification.requestPermission().catch(() => {});
-            }
-        }
-    }, [token, location.pathname]);
 
     useEffect(() => {
         if (!token) return;
@@ -75,33 +66,12 @@ const BrowserNotificationListener = () => {
         socket.on("notification:new", (notif) => {
             if (!notif) return;
 
-            if (
-                typeof window !== "undefined" &&
-                "Notification" in window &&
-                window.Notification.permission === "granted"
-            ) {
-                const sender = notif.sender || {};
-                const senderName =
-                    sender.displayName ||
-                    sender.name ||
-                    sender.email ||
-                    "Alumni Portal";
-                const title = `${notif.typeLabel || "Notification"} • ${senderName}`;
-                const body = [notif.description, notif.preview]
-                    .filter(Boolean)
-                    .join(" ");
-
-                const browserNotif = new window.Notification(title, {
-                    body,
-                    tag: notif._id || undefined,
-                });
-
-                browserNotif.onclick = () => {
-                    window.focus();
-                    navigate(resolveNotificationRoute(notif, currentRole));
-                    browserNotif.close();
-                };
-            }
+            const title = notif.typeLabel || "Notification";
+            toast.info(`${title}: ${notif.description || notif.preview || "New update"}`, {
+                toastId: notif._id || undefined,
+                onClick: () => navigate(resolveNotificationRoute(notif, currentRole)),
+                autoClose: 6000,
+            });
         });
 
         return () => {

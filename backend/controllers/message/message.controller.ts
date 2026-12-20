@@ -639,15 +639,16 @@ export const getMessages = async (
       }
     }
 
-    const [messages, total] = await Promise.all([
+    const [newestMessages, total] = await Promise.all([
       Message.find({ conversationId: conversation._id })
-        .sort({ createdAt: 1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit)
         .populate("sender", "name displayName email role profilePic")
         .populate("receiver", "name displayName email role profilePic"),
       Message.countDocuments({ conversationId: conversation._id }),
     ]);
+    const messages = newestMessages.reverse();
 
     res.status(200).json({
       success: true,

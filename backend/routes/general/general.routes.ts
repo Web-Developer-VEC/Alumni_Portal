@@ -1,4 +1,5 @@
 import express from "express";
+import { authenticate } from "../../middleware/authenticate.js";
 import {
   getProfileByToken,
   updateProfileByToken,
@@ -8,8 +9,12 @@ import {
   deletePostByToken,
 } from "../../controllers/general/post.controller.js";
 import { uploadProfilePic } from "../../middleware/upload.middleware.js";
+import { getStudentOnboarding, completeStudentOnboarding } from "../../controllers/general/studentOnboarding.controller.js";
 
 const router = express.Router();
+router.use(authenticate);
+router.get("/student-onboarding", getStudentOnboarding);
+router.post("/student-onboarding", completeStudentOnboarding);
 
 // ==========================================
 // PROFILE ROUTES

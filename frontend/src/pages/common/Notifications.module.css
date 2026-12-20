@@ -340,6 +340,22 @@
     background: #6b21a8;
 }
 
+.type_likes {
+    background: #be123c;
+}
+
+.type_approvals {
+    background: #15803d;
+}
+
+.type_warning {
+    background: #d97706;
+}
+
+.type_alert {
+    background: #b91c1c;
+}
+
 /* =========================
    RIGHT CONTENT COLUMN
 ========================= */

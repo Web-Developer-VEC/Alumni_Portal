@@ -21,7 +21,7 @@ export const uploadFileToS3 = async (
 
   await s3Client.send(command);
 
-  // Return the public URL of the uploaded file
-  // Note: This assumes the bucket is public or you are using it for public assets.
-  return `https://${bucketName}.s3.${process.env.AWS_REGION || "us-east-1"}.amazonaws.com/${fileName}`;
+  // Store only the relative S3 path (e.g. /gallery/file.png); frontend prepends VITE_S3_BASE_URL
+  const cleanPath = String(fileName || "").replace(/^\/+/, "");
+  return `/${cleanPath}`;
 };

@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import ThemeDropDown from "../../components/common/ThemeDropDown";
+import { MembersGridSkeleton } from "../../components/common/Skeleton";
+import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 import { getAlumniMembers } from "../../api/alumni";
 import { fetchConversations, fetchEligibleUsers } from "../../api/messages";
 import { getUser, getRole } from "../../api/session";
@@ -364,27 +367,17 @@ function Members() {
         selectedSkill,
     ]);
 
-    const totalPages = Math.max(1, Math.ceil(filteredAlumni.length / PROFILES_PER_PAGE));
-    const safePage = Math.min(page, totalPages);
+    const visibleCount = page * PROFILES_PER_PAGE;
+    const paginatedAlumni = useMemo(
+        () => filteredAlumni.slice(0, visibleCount),
+        [filteredAlumni, visibleCount]
+    );
+    const loadMoreRef = useRef(null);
 
-    const paginatedAlumni = useMemo(() => {
-        const start = (safePage - 1) * PROFILES_PER_PAGE;
-        return filteredAlumni.slice(start, start + PROFILES_PER_PAGE);
-    }, [filteredAlumni, safePage]);
-
-    const handlePrevPage = () => {
-        if (safePage > 1) {
-            setPage(safePage - 1);
-            window.scrollTo({ top: 0, behavior: "smooth" });
-        }
-    };
-
-    const handleNextPage = async () => {
-        if (loadingMore) return;
-        const nextPage = safePage + 1;
-        if (nextPage <= totalPages) {
-            setPage(nextPage);
-            window.scrollTo({ top: 0, behavior: "smooth" });
+    const loadMoreAlumni = useCallback(async () => {
+        if (loading || loadingMore) return;
+        if (visibleCount < filteredAlumni.length) {
+            setPage((p) => p + 1);
             return;
         }
         if (!hasMore) return;
@@ -409,15 +402,31 @@ function Members() {
             setFetchedPage(nextBackendPage);
             setHasMore(Boolean(res?.hasMore));
             if (list.length > 0) {
-                setPage(nextPage);
-                window.scrollTo({ top: 0, behavior: "smooth" });
+                setPage((p) => p + 1);
             }
         } catch (err) {
             console.error("Failed to load more alumni:", err);
         } finally {
             setLoadingMore(false);
         }
-    };
+    }, [loading, loadingMore, visibleCount, filteredAlumni.length, hasMore, fetchedPage]);
+
+    useEffect(() => {
+        const el = loadMoreRef.current;
+        if (!el || loading) return;
+        const canLoad = visibleCount < filteredAlumni.length || hasMore;
+        if (!canLoad) return;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    loadMoreAlumni();
+                }
+            },
+            { rootMargin: "240px" }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [loading, visibleCount, filteredAlumni.length, hasMore, loadMoreAlumni]);
 
     const clearFilters = () => {
         setSearch("");
@@ -615,11 +624,8 @@ function Members() {
 
             <div className={styles["members-grid"]}>
                 {loading ? (
-                    <div className={styles["loading-state"]}>
-                        <div className={styles["loading-spinner"]} />
-                        <p style={{ color: "#777", fontSize: "15px", margin: 0 }}>
-                            Loading alumni directory...
-                        </p>
+                    <div style={{ gridColumn: "1 / -1", width: "100%" }}>
+                        <MembersGridSkeleton count={6} />
                     </div>
                 ) : filteredAlumni.length === 0 ? (
                     <div className={styles["empty-members"]}>
@@ -635,7 +641,7 @@ function Members() {
                 ) : (
                     paginatedAlumni.map((alumni) => {
                         const alumId = alumni.id || alumni._id || alumni.registerNumber;
-                        const hasPhoto = alumni.profilePhoto && !imageErrors[alumId];
+                        const hasPhoto = resolveMediaUrl(alumni.profilePhoto) && !imageErrors[alumId];
                         const alumniEmail = String(alumni.email || "")
                             .toLowerCase()
                             .trim();
@@ -654,7 +660,7 @@ function Members() {
                                     <div className={styles["member-image-wrapper"]}>
                                         {hasPhoto ? (
                                             <img
-                                                src={alumni.profilePhoto}
+                                                src={resolveMediaUrl(alumni.profilePhoto)}
                                                 alt={alumni.name}
                                                 className={styles["member-image"]}
                                                 onError={() =>
@@ -759,28 +765,12 @@ function Members() {
                 )}
             </div>
 
-            {!loading && filteredAlumni.length > 0 && (totalPages > 1 || hasMore) && (
-                <div className={styles["pagination-bar"]}>
-                    <button
-                        type="button"
-                        className={styles["pagination-btn"]}
-                        onClick={handlePrevPage}
-                        disabled={safePage <= 1 || loadingMore}
-                    >
-                        Previous
-                    </button>
-                    <span className={styles["pagination-info"]}>
-                        {hasMore ? `Page ${safePage}` : `Page ${safePage} of ${totalPages}`}
-                    </span>
-                    <button
-                        type="button"
-                        className={styles["pagination-btn"]}
-                        onClick={handleNextPage}
-                        disabled={loadingMore || (!hasMore && safePage >= totalPages)}
-                    >
-                        {loadingMore ? "Loading..." : "Next"}
-                    </button>
-                </div>
+            {!loading && filteredAlumni.length > 0 && (visibleCount < filteredAlumni.length || hasMore || loadingMore) && (
+                <InfiniteScrollLoader
+                    ref={loadMoreRef}
+                    loading={loadingMore}
+                    label="Loading more members..."
+                />
             )}
 
             {/* =========================
@@ -808,7 +798,7 @@ function Members() {
                             {selectedAlumni.profilePhoto &&
                             !imageErrors[`modal-${selectedAlumni.id || selectedAlumni._id}`] ? (
                                 <img
-                                    src={selectedAlumni.profilePhoto}
+                                    src={resolveMediaUrl(selectedAlumni.profilePhoto)}
                                     alt={selectedAlumni.name}
                                     className={styles["modal-profile-image"]}
                                     onError={() =>

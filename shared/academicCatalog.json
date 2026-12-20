@@ -1,0 +1,106 @@
+{
+  "B.E.": [
+    {
+      "branch": "Automobile Engineering",
+      "departmentPath": "/dept/002"
+    },
+    {
+      "branch": "Civil Engineering",
+      "departmentPath": "/dept/004"
+    },
+    {
+      "branch": "Computer Science and Engineering",
+      "departmentPath": "/dept/005"
+    },
+    {
+      "branch": "Computer Science and Engineering (Cyber Security)",
+      "departmentPath": "/dept/006"
+    },
+    {
+      "branch": "Electrical and Electronics Engineering",
+      "departmentPath": "/dept/007"
+    },
+    {
+      "branch": "Electronics and Communication Engineering",
+      "departmentPath": "/dept/009"
+    },
+    {
+      "branch": "Electronics and Instrumentation Engineering",
+      "departmentPath": "/dept/008"
+    },
+    {
+      "branch": "Mechanical Engineering",
+      "departmentPath": "/dept/013"
+    }
+  ],
+  "B.Tech.": [
+    {
+      "branch": "Artificial Intelligence and Data Science",
+      "departmentPath": "/dept/001"
+    },
+    {
+      "branch": "Information Technology",
+      "departmentPath": "/dept/011"
+    }
+  ],
+  "M.E.": [
+    {
+      "branch": "Computer Science and Engineering",
+      "departmentPath": "/dept/005"
+    }
+  ],
+  "M.B.A.": [
+    {
+      "branch": "Master of Business Administration",
+      "departmentPath": "/dept/017"
+    }
+  ],
+  "Ph.D.": [
+    {
+      "branch": "Computer Science and Engineering",
+      "departmentPath": "/dept/005"
+    },
+    {
+      "branch": "Electrical and Electronics Engineering",
+      "departmentPath": "/dept/007"
+    },
+    {
+      "branch": "Electronics and Communication Engineering",
+      "departmentPath": "/dept/009"
+    },
+    {
+      "branch": "Information Technology",
+      "departmentPath": "/dept/011"
+    },
+    {
+      "branch": "Mechanical Engineering",
+      "departmentPath": "/dept/013"
+    },
+    {
+      "branch": "Physics",
+      "departmentPath": "/dept/015"
+    }
+  ],
+  "Science & Humanities": [
+    {
+      "branch": "Chemistry",
+      "departmentPath": "/dept/003"
+    },
+    {
+      "branch": "English",
+      "departmentPath": "/dept/010"
+    },
+    {
+      "branch": "Mathematics",
+      "departmentPath": "/dept/012"
+    },
+    {
+      "branch": "Physics",
+      "departmentPath": "/dept/015"
+    },
+    {
+      "branch": "Tamil",
+      "departmentPath": "/dept/014"
+    }
+  ]
+}

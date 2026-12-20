@@ -7,12 +7,11 @@ import React, {
 } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import "./event.css";
-import {
-  getAllEvents,
-  createEvent,
-  updateEvent,
-  deleteEvent,
-} from "../../api/event";
+import { getAllEvents, createEvent, updateEvent, deleteEvent } from "../../api/event";
+import { getAlumniMembers } from "../../api/alumni";
+import CustomSelect from "../../components/common/CustomSelect";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
+import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
 import {
   Calendar,
   Clock,
@@ -117,7 +116,7 @@ function isUpcoming(dateValue) {
 }
 
 function getGallery(event) {
-  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean) : [];
+  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean).map(resolveMediaUrl) : [];
 }
 
 function isVideoUrl(url) {
@@ -812,6 +811,10 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
 
   const [guestList, setGuestList] = useState([]);
   const [guestInput, setGuestInput] = useState("");
+  const [speakerAlumniMap, setSpeakerAlumniMap] = useState({});
+  const [alumniOptions, setAlumniOptions] = useState([]);
+  const [alumniQuery, setAlumniQuery] = useState("");
+  const [loadingAlumni, setLoadingAlumni] = useState(false);
   const [mediaList, setMediaList] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -850,6 +853,8 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           : []
       );
       setGuestInput("");
+      setSpeakerAlumniMap({});
+      setAlumniQuery("");
 
       // Extract all media items from event
       const initialMedia = [];
@@ -912,6 +917,8 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
       });
       setGuestList([]);
       setGuestInput("");
+      setSpeakerAlumniMap({});
+      setAlumniQuery("");
       setMediaList([]);
     }
     setError("");
@@ -919,11 +926,35 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
 
   useEffect(() => {
     if (!isOpen) return;
-    document.body.style.overflow = "hidden";
+    let active = true;
+    setLoadingAlumni(true);
+    getAlumniMembers({ limit: 100 })
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setAlumniOptions(list.filter((a) => a.userId));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingAlumni(false);
+      });
     return () => {
-      document.body.style.overflow = "";
+      active = false;
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -1064,6 +1095,12 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
       const speakers = Array.from(new Set([...guestList, ...pendingGuests]));
       if (speakers.length > 0) {
         fd.append("guestSpeakers", JSON.stringify(speakers));
+      }
+      const speakerUserIds = Object.keys(speakerAlumniMap).filter((id) =>
+        speakers.includes(speakerAlumniMap[id])
+      );
+      if (speakerUserIds.length > 0) {
+        fd.append("guestSpeakerUserIds", JSON.stringify(speakerUserIds));
       }
 
       // Find cover media file or image file for backend S3 single upload
@@ -1386,11 +1423,11 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           <div className="ev-form-row">
             <div className="ev-form-group">
               <label className="ev-form-label">Category</label>
-              <select
+              <CustomSelect
                 name="category"
-                className="ev-form-select"
                 value={formData.category}
                 onChange={handleChange}
+                aria-label="Event category"
               >
                 <option value="alumni-meet">Alumni Meet</option>
                 <option value="reunion">Reunion</option>
@@ -1400,21 +1437,21 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
                 <option value="networking">Networking</option>
                 <option value="career">Career</option>
                 <option value="other">Other</option>
-              </select>
+              </CustomSelect>
             </div>
 
             <div className="ev-form-group">
               <label className="ev-form-label">Format / Mode</label>
-              <select
+              <CustomSelect
                 name="locationType"
-                className="ev-form-select"
                 value={formData.locationType}
                 onChange={handleChange}
+                aria-label="Event format"
               >
                 <option value="physical">On Campus (Physical)</option>
                 <option value="online">Online (Virtual)</option>
                 <option value="hybrid">Hybrid</option>
-              </select>
+              </CustomSelect>
             </div>
           </div>
 
@@ -1607,9 +1644,17 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
                     <button
                       type="button"
                       aria-label={`Remove ${guest}`}
-                      onClick={() =>
-                        setGuestList((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => {
+                        const removed = guestList[idx];
+                        setGuestList((prev) => prev.filter((_, i) => i !== idx));
+                        setSpeakerAlumniMap((prev) => {
+                          const next = { ...prev };
+                          Object.keys(next).forEach((uid) => {
+                            if (next[uid] === removed) delete next[uid];
+                          });
+                          return next;
+                        });
+                      }}
                       style={{
                         border: "none",
                         background: "transparent",
@@ -1630,6 +1675,202 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
             <span className="ev-form-hint">
               Add one or more guest speakers or chief guests (or paste comma-separated names).
             </span>
+
+            {/* REGISTERED ALUMNI SPEAKER PICKER (NOTIFIES ALUMNI) */}
+            <div
+              style={{
+                marginTop: "12px",
+                padding: "12px",
+                borderRadius: "12px",
+                border: "1px solid #eadfd5",
+                background: "#faf7f3",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  marginBottom: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: "12.5px", fontWeight: 700, color: "#800000" }}>
+                  Add Registered Alumni as Speaker (Notifies Alumni)
+                </span>
+                <span style={{ fontSize: "11px", color: "#7d6f6b" }}>
+                  {Object.keys(speakerAlumniMap).length} selected to notify
+                </span>
+              </div>
+              <input
+                type="text"
+                className="ev-form-input"
+                placeholder="Search alumni by name, company, department, or batch..."
+                value={alumniQuery}
+                onChange={(e) => setAlumniQuery(e.target.value)}
+                style={{ marginBottom: "8px", background: "#ffffff" }}
+              />
+              <div
+                style={{
+                  maxHeight: "150px",
+                  overflowY: "auto",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                {loadingAlumni ? (
+                  <p style={{ fontSize: "12px", color: "#7d6f6b", margin: "6px 0" }}>
+                    Loading alumni...
+                  </p>
+                ) : (
+                  (() => {
+                    const q = alumniQuery.trim().toLowerCase();
+                    const filteredAlumni = alumniOptions.filter((a) => {
+                      if (!q) return true;
+                      return (
+                        String(a.name || a.fullName || "").toLowerCase().includes(q) ||
+                        String(a.company || "").toLowerCase().includes(q) ||
+                        String(a.department || "").toLowerCase().includes(q) ||
+                        String(a.batch || "").toLowerCase().includes(q)
+                      );
+                    });
+                    if (filteredAlumni.length === 0) {
+                      return (
+                        <p style={{ fontSize: "12px", color: "#7d6f6b", margin: "6px 0" }}>
+                          No matching alumni found.
+                        </p>
+                      );
+                    }
+                    return filteredAlumni.slice(0, 20).map((a) => {
+                      const name = String(a.name || a.fullName || "Alumni").trim();
+                      const meta = [a.designation, a.company].filter(Boolean).join(", ");
+                      const label = meta ? `${name} (${meta})` : name;
+                      const avatarUrl = a.profilePhoto || a.profilePic || "";
+                      const initials = name
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() || "")
+                        .join("") || "AL";
+                      const isAdded =
+                        Boolean(speakerAlumniMap[a.userId]) || guestList.includes(label);
+                      return (
+                        <button
+                          type="button"
+                          key={a.id || a.userId}
+                          onClick={() => {
+                            if (isAdded) {
+                              const existingLabel = speakerAlumniMap[a.userId] || label;
+                              setGuestList((prev) =>
+                                prev.filter((item) => item !== existingLabel)
+                              );
+                              setSpeakerAlumniMap((prev) => {
+                                const next = { ...prev };
+                                delete next[a.userId];
+                                return next;
+                              });
+                            } else {
+                              setGuestList((prev) =>
+                                Array.from(new Set([...prev, label]))
+                              );
+                              setSpeakerAlumniMap((prev) => ({
+                                ...prev,
+                                [a.userId]: label,
+                              }));
+                            }
+                          }}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "10px",
+                            padding: "8px 10px",
+                            borderRadius: "10px",
+                            border: isAdded ? "1.5px solid #800000" : "1px solid #eadfd5",
+                            background: isAdded ? "#fbf3e4" : "#ffffff",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                width: "36px",
+                                height: "36px",
+                                borderRadius: "50%",
+                                overflow: "hidden",
+                                flexShrink: 0,
+                                border: "1.5px solid #f5b301",
+                                background: "#800000",
+                                color: "#ffffff",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {avatarUrl ? (
+                                <img
+                                  src={avatarUrl}
+                                  alt={name}
+                                  style={{
+                                    width: "100%",
+                                    height: "100%",
+                                    objectFit: "cover",
+                                    objectPosition: "center top",
+                                    display: "block",
+                                  }}
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = "none";
+                                    if (e.currentTarget.nextSibling) {
+                                      e.currentTarget.nextSibling.style.display = "flex";
+                                    }
+                                  }}
+                                />
+                              ) : null}
+                              <span
+                                style={{
+                                  display: avatarUrl ? "none" : "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: "100%",
+                                  height: "100%",
+                                }}
+                              >
+                                {initials}
+                              </span>
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#2a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {name}
+                              </div>
+                              <div style={{ fontSize: "11px", color: "#7d6f6b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {[a.designation, a.company, a.department, a.batch]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              color: isAdded ? "#800000" : "#5e4c49",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {isAdded ? "Added ✓" : "+ Add Speaker"}
+                          </span>
+                        </button>
+                      );
+                    });
+                  })()
+                )}
+              </div>
+            </div>
           </div>
 
           {/* DESCRIPTION */}
@@ -1967,10 +2208,50 @@ function Events() {
     return base;
   }, [events]);
 
+  const EVENTS_PER_PAGE = 9;
+  const [visibleCount, setVisibleCount] = useState(EVENTS_PER_PAGE);
+  const loadMoreRef = useRef(null);
+
+  useEffect(() => {
+    setVisibleCount(EVENTS_PER_PAGE);
+  }, [activeCategory, query]);
+
+  const visibleEvents = useMemo(
+    () => filteredEvents.slice(0, visibleCount),
+    [filteredEvents, visibleCount],
+  );
+  const hasMoreEvents = visibleCount < filteredEvents.length;
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || status !== "ready" || !hasMoreEvents) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => prev + EVENTS_PER_PAGE);
+        }
+      },
+      { rootMargin: "240px" },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [status, hasMoreEvents]);
+
   return (
     <main className="ev-page">
       {/* ---------- FILTER BAR (top of page, scrolls with page) ---------- */}
       <section className="ev-filter-bar">
+          {/* Admin event actions */}
+          {isAdmin && (
+            <div className="ev-container ev-section-admin-bar">
+              <button type="button" className="ev-add-event-btn" onClick={handleOpenCreate}>
+                <Plus size={16}/> New event
+              </button>
+            </div>
+          )}
+
         <div className="ev-container ev-filter-inner">
           <div className="ev-search">
             <Search size={16} />
@@ -2015,20 +2296,6 @@ function Events() {
       {/* ---------- GRID ---------- */}
       <section className="ev-grid-section">
         <div className="ev-container">
-          {/* Admin action bar placed below event types at top-right corner */}
-          {isAdmin && (
-            <div className="ev-section-admin-bar">
-              <button
-                type="button"
-                className="ev-add-event-btn"
-                onClick={handleOpenCreate}
-                title="Create a new event"
-              >
-                <Plus size={16} strokeWidth={2.4} />
-                <span>Events</span>
-              </button>
-            </div>
-          )}
           {status === "loading" && (
             <div className="ev-grid">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -2109,18 +2376,27 @@ function Events() {
           )}
 
           {status === "ready" && filteredEvents.length > 0 && (
-            <div className="ev-grid">
-              {filteredEvents.map((event) => (
-                <EventCard
-                  key={event._id || event.title}
-                  event={event}
-                  onViewMore={handleViewMore}
-                  isAdmin={isAdmin}
-                  onEdit={handleOpenEdit}
-                  onDelete={handleOpenDelete}
+            <>
+              <div className="ev-grid">
+                {visibleEvents.map((event) => (
+                  <EventCard
+                    key={event._id || event.title}
+                    event={event}
+                    onViewMore={handleViewMore}
+                    isAdmin={isAdmin}
+                    onEdit={handleOpenEdit}
+                    onDelete={handleOpenDelete}
+                  />
+                ))}
+              </div>
+              {hasMoreEvents && (
+                <InfiniteScrollLoader
+                  ref={loadMoreRef}
+                  loading={hasMoreEvents}
+                  label="Loading more events..."
                 />
-              ))}
-            </div>
+              )}
+            </>
           )}
 
           {/* Generous blank space for mobile view so all events are fully visible above bottom navbars and browser chrome */}

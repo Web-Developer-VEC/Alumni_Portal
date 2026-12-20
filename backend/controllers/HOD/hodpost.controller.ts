@@ -1,8 +1,9 @@
 import type { Request, Response } from "express";
 import path from "path";
 import PrePost from "../../models/prePost.js";
-import { notifyUsersByRole } from "../../utils/createNotification.js";
+import { notifyUser } from "../../utils/createNotification.js";
 import Post from "../../models/post.js";
+import { publishNotification } from "../../utils/publishNotification.js";
 import Event from "../../models/event.js";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
 
@@ -24,6 +25,27 @@ function parseGuestSpeakers(raw: unknown): string[] {
     return raw.split(",").map((s) => s.trim()).filter(Boolean);
   }
   return [];
+}
+
+async function notifySpeakerAlumni(rawIds: unknown, event: any): Promise<void> {
+  const ids = parseGuestSpeakers(rawIds);
+  if (ids.length === 0 || !event?._id) return;
+  const uniqueIds = Array.from(new Set(ids));
+  const dateLabel = event.date ? new Date(event.date).toLocaleDateString("en-IN") : "";
+  await Promise.all(
+    uniqueIds.map((uid) =>
+      notifyUser({
+        recipientId: uid,
+        recipientRole: "ALUMNI",
+        category: "other",
+        typeLabel: "Guest Speaker Invite",
+        description: `You have been invited as a Guest Speaker for "${event.title}"`,
+        preview: [dateLabel, event.venue].filter(Boolean).join(" · "),
+        targetUrl: `/alumni/events/${event._id.toString()}`,
+        referenceId: event._id.toString(),
+      })
+    )
+  );
 }
 
 /**
@@ -142,16 +164,11 @@ export const approvePost = async (req: Request, res: Response): Promise<void> =>
     // 5. Populate author info for the response
     await newPost.populate("author", "name email photo displayName");
 
-    await notifyUsersByRole("STUDENT", {
-      senderId: prePost.author,
-      category: "posts",
-      typeLabel: "New Post",
-      description: "published a new post:",
-      preview: newPost.title,
-      context: "Alumni Portal Feed",
-      targetUrl: "",
-      referenceId: newPost._id,
-    });
+    await publishNotification({
+      senderId: prePost.author, category: "posts", typeLabel: "New Post",
+      description: "A new post was published.", preview: newPost.title,
+      targetUrl: `/#job-${newPost._id}`, referenceId: newPost._id,
+    }, `VEC Connect: ${newPost.title}`);
 
     res.status(200).json({
       success: true,
@@ -337,6 +354,15 @@ export const createHODEvent = async (req: Request, res: Response): Promise<void>
       guestSpeakers: speakers,
     });
 
+    await publishNotification({
+      category: "other", typeLabel: "New Event", description: "A new event was published.",
+      preview: event.title, targetUrl: `/events/${event._id}`, referenceId: event._id,
+    }, `VEC Connect event: ${event.title}`);
+    await notifySpeakerAlumni(
+      req.body.guestSpeakerUserIds ?? req.body["guestSpeakerUserIds[]"],
+      event
+    );
+
     res.status(201).json({
       success: true,
       message: "Event successfully created and posted by HOD",
@@ -457,6 +483,11 @@ export const updateHODEvent = async (req: Request, res: Response): Promise<void>
     }
 
     await event.save();
+
+    await notifySpeakerAlumni(
+      req.body.guestSpeakerUserIds ?? req.body["guestSpeakerUserIds[]"],
+      event
+    );
 
     res.status(200).json({
       success: true,

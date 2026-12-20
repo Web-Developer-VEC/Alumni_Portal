@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { Types } from "mongoose";
 import Notification from "../../models/Notification.js";
+import { pruneExcessNotifications } from "../../utils/createNotification.js";
 
 interface AuthenticatedUser {
   id?: string;
@@ -22,10 +23,12 @@ export const getNotifications = async (
 
     const category = String(req.query.category || "all");
     const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
     const skip = (page - 1) * limit;
 
     const userObjectId = new Types.ObjectId(userId);
+    await pruneExcessNotifications([userObjectId]);
+
     const filter: Record<string, unknown> = { recipient: userObjectId };
     if (category !== "all") {
       filter.category = category;

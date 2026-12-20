@@ -24,6 +24,56 @@ export interface UserRecommendationContext {
 const normalize = (val: unknown): string =>
   typeof val === "string" ? val.trim().toLowerCase() : "";
 
+// Lightweight per-user impression cache (15-min TTL) so alumni & event recommendations rotate fresh items
+const IMPRESSION_TTL_MS = 15 * 60 * 1000;
+const recentImpressions = new Map<string, Map<string, number>>();
+
+export const wasRecentlyShown = (
+  scope: "alumni" | "event",
+  userId: string | undefined,
+  itemId: string
+): boolean => {
+  if (!userId || !itemId) return false;
+  const bucket = recentImpressions.get(`${scope}:${userId}`);
+  if (!bucket) return false;
+  const ts = bucket.get(itemId);
+  if (!ts) return false;
+  if (Date.now() - ts > IMPRESSION_TTL_MS) {
+    bucket.delete(itemId);
+    return false;
+  }
+  return true;
+};
+
+export const recordRecentImpressions = (
+  scope: "alumni" | "event",
+  userId: string | undefined,
+  itemIds: string[]
+): void => {
+  if (!userId || itemIds.length === 0) return;
+  const key = `${scope}:${userId}`;
+  if (!recentImpressions.has(key)) {
+    if (recentImpressions.size > 500) {
+      const oldestKey = recentImpressions.keys().next().value;
+      if (oldestKey) recentImpressions.delete(oldestKey);
+    }
+    recentImpressions.set(key, new Map());
+  }
+  const bucket = recentImpressions.get(key)!;
+  const now = Date.now();
+  for (const id of itemIds) {
+    if (id) bucket.set(id, now);
+  }
+  // Keep at most 120 tracked IDs per user/scope
+  if (bucket.size > 120) {
+    for (const [k, t] of bucket) {
+      if (now - t > IMPRESSION_TTL_MS || bucket.size > 120) {
+        bucket.delete(k);
+      }
+    }
+  }
+};
+
 const extractBatchEndYear = (batch?: string): number | null => {
   if (!batch) return null;
   const years = batch.match(/\d{4}/g);
@@ -68,19 +118,29 @@ export const buildUserRecommendationContext = async (
   if (!userId || !Types.ObjectId.isValid(userId)) return empty;
 
   const user = await User.findById(userId)
-    .select("role email")
-    .lean<{ role: IUser["role"]; email?: string }>();
+    .select("role email savedPosts")
+    .lean<{ role: IUser["role"]; email?: string; savedPosts?: Types.ObjectId[] }>();
   if (!user) return empty;
 
   const userObjId = new Types.ObjectId(userId);
   const emailNorm = normalize(user.email);
+  const savedIds = Array.isArray(user.savedPosts) ? user.savedPosts : [];
 
-  const [profile, interactedPosts, conversations] = await Promise.all([
+  const [profile, interactedPosts, savedPostsDocs, conversations] = await Promise.all([
     emailNorm
       ? alumniprofile
           .findOne({ email: { $in: [user.email, emailNorm].filter((e): e is string => Boolean(e)) } })
-          .select("department programme batch city workLocation industry company")
-          .lean()
+          .select("department programme batch city workLocation industry company skills")
+          .lean<{
+            department?: string;
+            programme?: string;
+            batch?: string;
+            city?: string;
+            workLocation?: string;
+            industry?: string;
+            company?: string;
+            skills?: string[];
+          }>()
       : null,
     Post.find({
       $or: [
@@ -92,6 +152,12 @@ export const buildUserRecommendationContext = async (
       .select("skills tags company")
       .limit(50)
       .lean(),
+    savedIds.length > 0
+      ? Post.find({ _id: { $in: savedIds } })
+          .select("skills tags company")
+          .limit(30)
+          .lean()
+      : Promise.resolve([]),
     Conversation.find({ participants: userObjId })
       .select("participants")
       .lean(),
@@ -99,7 +165,12 @@ export const buildUserRecommendationContext = async (
 
   const interestTokens = new Set<string>();
   const preferredCompanies = new Set<string>();
-  for (const p of interactedPosts) {
+  // Seed with user's own profile skills
+  for (const s of profile?.skills || []) {
+    const n = normalize(s);
+    if (n) interestTokens.add(n);
+  }
+  for (const p of [...interactedPosts, ...savedPostsDocs]) {
     for (const s of p.skills || []) {
       const n = normalize(s);
       if (n) interestTokens.add(n);
@@ -152,6 +223,21 @@ export const scorePostForUser = (
     }
   };
 
+  // 0. Official Admin Announcements stay visible near the top while recent
+  const isAnnouncement =
+    String(post.author?.role || "").toUpperCase() === "ADMIN" ||
+    String(post.type || "").toLowerCase().includes("announcement") ||
+    (Array.isArray(post.skills) &&
+      post.skills.some((s: any) => /official announcement/i.test(String(s))));
+  if (isAnnouncement) {
+    const ageDays = post.createdAt
+      ? (Date.now() - new Date(post.createdAt).getTime()) / (1000 * 60 * 60 * 24)
+      : 30;
+    const boost = ageDays <= 3 ? 45 : ageDays <= 14 ? 30 : 12;
+    score += boost;
+    setReason(boost, "Official Announcement");
+  }
+
   // 1. Profile Match (0 - 40)
   const hay = [
     post.title,
@@ -166,6 +252,14 @@ export const scorePostForUser = (
   if (ctx.department && hay.includes(ctx.department)) {
     score += 15;
     setReason(15, `Matches ${post.eligibility ? "eligibility" : "your department"}`);
+  }
+  if (ctx.programme && hay.includes(ctx.programme)) {
+    score += 6;
+  }
+  const myEndYear = extractBatchEndYear(ctx.batch);
+  if (myEndYear && hay.includes(String(myEndYear))) {
+    score += 8;
+    setReason(8, `Fits Batch ${myEndYear}`);
   }
 
   const postLoc = normalize(post.location);
@@ -247,23 +341,42 @@ export const scorePostForUser = (
           : "Recommended for you";
   }
 
-  // 4. Seen-Item Down-Ranking (-20)
+  // 4. Deadline Urgency & Expired Penalty
+  if (post.deadline) {
+    const deadlineMs = new Date(post.deadline).getTime();
+    if (Number.isFinite(deadlineMs)) {
+      const daysLeft = (deadlineMs - Date.now()) / (1000 * 60 * 60 * 24);
+      if (daysLeft < 0) {
+        score -= 25;
+      } else if (daysLeft <= 7) {
+        score += 12;
+        setReason(12, "Closing soon");
+      }
+    }
+  }
+
+  // 5. Seen-Item Down-Ranking (-45) + Fresh Exploration Jitter (+0..8)
   const alreadyViewed =
     Boolean(ctx.userId) &&
     Array.isArray(post.viewedBy) &&
     post.viewedBy.some((id: Types.ObjectId) => id.toString() === ctx.userId);
   if (alreadyViewed) {
-    score -= 20;
+    score -= 45;
+  } else {
+    score += Math.random() * 8;
   }
 
   return { score: Number(score.toFixed(2)), reason: topReason };
 };
 
-export const applyAuthorDiversity = <T extends { author?: any; _score: number }>(
+export const applyAuthorDiversity = <
+  T extends { author?: any; company?: string; _score: number }
+>(
   items: T[]
 ): T[] => {
   const sorted = [...items].sort((a, b) => b._score - a._score);
   const authorCounts = new Map<string, number>();
+  const companyCounts = new Map<string, number>();
 
   return sorted
     .map((item) => {
@@ -273,10 +386,15 @@ export const applyAuthorDiversity = <T extends { author?: any; _score: number }>
           : item.author?.toString() || "unknown";
       const seenCount = authorCounts.get(aid) || 0;
       authorCounts.set(aid, seenCount + 1);
-      // Dampen repeated posts from the same author so the top feed stays varied
+
+      const compKey = normalize(item.company);
+      const compCount = compKey ? companyCounts.get(compKey) || 0 : 0;
+      if (compKey) companyCounts.set(compKey, compCount + 1);
+
+      // Dampen repeated posts from the same author or company so top feed stays varied
       return {
         ...item,
-        _diversifiedScore: item._score - seenCount * 8,
+        _diversifiedScore: item._score - seenCount * 8 - compCount * 4,
       };
     })
     .sort((a, b) => b._diversifiedScore - a._diversifiedScore);
@@ -345,6 +463,14 @@ export const scoreAlumniForUser = (
     }
   }
 
+  const alSkills = Array.isArray(alumni.skills) ? alumni.skills.map(normalize) : [];
+  const skillMatches = alSkills.filter((s: string) => ctx.interestTokens.has(s)).length;
+  if (skillMatches > 0) {
+    const pts = Math.min(14, skillMatches * 5);
+    score += pts;
+    setReason(pts, "Matches your skills");
+  }
+
   if (alCompany && ctx.preferredCompanies.has(alCompany)) {
     score += 8;
     setReason(8, `Works at ${alumni.company}`);
@@ -357,6 +483,14 @@ export const scoreAlumniForUser = (
 
   if (alumni.linkedInUrl && alumni.company) {
     score += 4;
+  }
+
+  // Demote recently shown alumni for this user + add exploration jitter so recommendations rotate
+  const alumId = String(alumni.id || alumni._id || "");
+  if (alumId && wasRecentlyShown("alumni", ctx.userId, alumId)) {
+    score -= 30;
+  } else {
+    score += Math.random() * 10;
   }
 
   if (!topReason) {

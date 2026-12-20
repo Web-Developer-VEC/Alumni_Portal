@@ -209,7 +209,10 @@ export default function Register() {
   const [step, setStep] = useState(1);
   const [otpSent, setOtpSent] = useState(false);
   // { referenceId, firstName, email, status, reason } | null
-  const [submitted, setSubmitted] = useState(null);
+  const [submitted, setSubmitted] = useState(() => location.state?.registrationStatus || null);
+  const [verifiedResubmission, setVerifiedResubmission] = useState(null);
+  const [resubmissionToken, setResubmissionToken] = useState("");
+  const [rejectedApplication, setRejectedApplication] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [checking, setChecking] = useState(false);
 
@@ -429,115 +432,6 @@ export default function Register() {
 
       const data = await response.json().catch(() => ({}));
 
-      console.log("SEND OTP STATUS:", response.status);
-      console.log("SEND OTP RESPONSE:", data);
-
-      // =====================================================
-      // 1. APPROVED USER
-      // Backend:
-      // {
-      //   message: "Email already exists. Please Login.",
-      //   existUser: true
-      // }
-      // =====================================================
-
-      if (
-        data.existUser === true &&
-        String(data.message || "")
-          .toUpperCase()
-          .includes("PLEASE LOGIN")
-      ) {
-        const profile = await fetchProfile(normalizedEmail);
-
-        setExistingUser(null);
-        setContinueRegistration(false);
-        setResumeMode(false);
-
-        setSubmitted({
-          referenceId:
-            profile?._id ||
-            profile?.id ||
-            "—",
-
-          firstName:
-            String(
-              profile?.fullName ||
-              profile?.name ||
-              ""
-            )
-              .trim()
-              .split(" ")[0],
-
-          email: normalizedEmail,
-
-          status: "accepted",
-
-          reason: "",
-        });
-
-        return;
-      }
-
-      // =====================================================
-      // 2. REJECTED USER
-      //
-      // Backend sends:
-      // {
-      //   message: "Your registration has been rejected.",
-      //   existUser: true,
-      //   reason: existingUser.rejectReason
-      // }
-      // =====================================================
-
-      if (
-        data.existUser === true &&
-        String(data.message || "")
-          .toUpperCase()
-          .includes("REJECTED")
-      ) {
-        const profile = await fetchProfile(normalizedEmail);
-
-        setExistingUser(null);
-        setContinueRegistration(false);
-        setResumeMode(false);
-
-        setSubmitted({
-          referenceId:
-            profile?._id ||
-            profile?.id ||
-            "—",
-
-          firstName:
-            String(
-              profile?.fullName ||
-              profile?.name ||
-              ""
-            )
-              .trim()
-              .split(" ")[0],
-
-          email: normalizedEmail,
-
-          status: "rejected",
-
-          // IMPORTANT:
-          // Get rejection reason DIRECTLY from backend
-          reason:
-            data.reason ||
-            "No rejection reason was provided.",
-        });
-
-        return;
-      }
-
-      // =====================================================
-      // 3. PENDING USER / NEW USER
-      //
-      // Your backend allows PENDING users to send OTP.
-      // Therefore both pending users and new users reach
-      // this section.
-      // =====================================================
-
       if (!response.ok) {
         setError(
           data.message || "Failed to send OTP."
@@ -553,7 +447,7 @@ export default function Register() {
       setOtpSent(true);
 
       setMessage(
-        data.message || "OTP sent successfully."
+        data.message || `A 6-digit verification code has been sent to ${normalizedEmail}.`
       );
 
     } catch (err) {
@@ -636,27 +530,69 @@ export default function Register() {
 
       const data = await response.json().catch(() => ({}));
 
-      console.log("VERIFY OTP STATUS:", response.status);
-      console.log("VERIFY OTP RESPONSE:", data);
+      if (!response.ok) {
+        setError(data.message || "Invalid or expired OTP.");
+        return;
+      }
+
+      // After email OTP is verified, show approval status if already registered
+      if (data.status === "APPROVED") {
+        setExistingUser(null);
+        setContinueRegistration(false);
+        setResumeMode(false);
+        setVerifiedResubmission(null);
+        setSubmitted({
+          referenceId: data.referenceId || "—",
+          firstName: data.firstName || "",
+          email: normalizedEmail,
+          status: "accepted",
+          reason: "",
+        });
+        return;
+      }
+
+      if (data.status === "REJECTED") {
+        setExistingUser(null);
+        setContinueRegistration(false);
+        setResumeMode(false);
+        setVerifiedResubmission(
+          data.resubmissionToken
+            ? { token: data.resubmissionToken, profile: data.profile || { email: normalizedEmail } }
+            : null
+        );
+        setSubmitted({
+          referenceId: data.referenceId || "—",
+          firstName: data.firstName || "",
+          email: normalizedEmail,
+          status: "rejected",
+          reason: data.reason || "No rejection reason was provided.",
+        });
+        return;
+      }
 
       // =====================================================
       // CHECK FOR EXISTING REGISTRATION PROGRESS
       // =====================================================
 
-
       const profile = await fetchProfile(normalizedEmail);
       const draft = readDraft(normalizedEmail);
 
-      console.log("RESUME CHECK:", {
-        profile,
-        draft,
-      });
+      if (data.status === "PENDING" && hasCoreProfile(profile)) {
+        setExistingUser(null);
+        setContinueRegistration(false);
+        setResumeMode(false);
+        setVerifiedResubmission(null);
+        setSubmitted({
+          referenceId: data.referenceId || profile?._id || profile?.id || "—",
+          firstName: data.firstName || String(profile?.fullName || "").trim().split(" ")[0],
+          email: normalizedEmail,
+          status: "pending",
+          reason: "",
+        });
+        return;
+      }
 
       if (profile || draft) {
-        console.log(
-          "Existing registration progress found. Resuming registration."
-        );
-
         await resumeRegistration({
           email: normalizedEmail,
         });
@@ -760,14 +696,19 @@ export default function Register() {
         formData.append("profilePic", profilePhoto);
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/alumni/complete-profile`, {
+      const response = await fetch(`${API_BASE_URL}/api/alumni/${resubmissionToken ? "resubmit-profile" : "complete-profile"}`, {
         method: "POST",
         body: formData,
+        ...(resubmissionToken ? { headers: { "X-Registration-Token": resubmissionToken } } : {}),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
+        if (resubmissionToken && response.status === 401) {
+          setResubmissionToken(""); setSubmitted(rejectedApplication);
+          setError("Verification expired. Verify your email again to continue."); return;
+        }
         throw new Error(data.message || "Failed to complete your profile.");
       }
 
@@ -784,6 +725,7 @@ export default function Register() {
 
       localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
       setSubmitted(saved);
+      setResubmissionToken("");
     } catch (err) {
       console.error("Profile submission error:", err);
       setError(
@@ -966,7 +908,25 @@ export default function Register() {
               submitted={submitted}
               status={registrationStatus}
               reason={statusReason}
+              verifiedResubmission={verifiedResubmission}
               onReset={reset}
+              onVerified={(token, profile) => {
+                const f = profileToForm(profile);
+                setRejectedApplication(submitted);
+                setResubmissionToken(token);
+                setName(f.name); setDateOfBirth(f.dateOfBirth); setGender(f.gender); setMobileNumber(f.mobileNumber);
+                setRegisterNumber(f.registerNumber); setProgramme(f.programme); setDepartment(f.department); setBatch(f.batch);
+                setAddress(f.address); setCity(f.city); setState(f.state); setCountry(f.country); setPincode(f.pincode);
+                setCurrentStatus(f.currentStatus || (f.company ? "Employed" : "Other"));
+                setCompany(f.company); setJobTitle(f.jobTitle); setIndustry(f.industry); setWorkLocation(f.workLocation);
+                setOfficialEmail(f.officialEmail); setLinkedinUrl(f.linkedinUrl);
+                const labels = { attendAlumniEvents: "Attend Alumni Events", mentorStudents: "Mentor Current Students",
+                  internshipOpportunities: "Provide Internship Opportunities", jobOpportunities: "Provide Job Opportunities",
+                  guestLectures: "Give Guest Lectures", supportCollegeActivities: "Support College Activities", donations: "Make Donations" };
+                setEngagements(Object.entries(labels).filter(([key]) => profile.contributions?.[key]).map(([,label]) => label));
+                setSubmitted(null); setResumeMode(true); setDetailsScreen(1); setStep(3);
+                setMessage("Email verified. Update your details and resubmit.");
+              }}
             />
           ) : (
             <>
@@ -1252,26 +1212,7 @@ function DetailsScreens({
               placeholder="Enter your register number"
             />
 
-            <Field
-              label="Programme *"
-              value={programme}
-              onChange={setProgramme}
-              placeholder="Enter your programme"
-            />
-
-            <Field
-              label="Department *"
-              value={department}
-              onChange={setDepartment}
-              placeholder="Enter your department"
-            />
-
-            <Field
-              label="Batch *"
-              value={batch}
-              onChange={setBatch}
-              placeholder="Example: 2022-2026"
-            />
+            <AcademicRegistrationFields {...{ programme, department, batch, setProgramme, setDepartment, setBatch }} />
           </div>
         </FormSection>
       )}
@@ -1419,6 +1360,37 @@ function Select({ label, value, onChange, options }) {
       />
     </div>
   );
+}
+
+function AcademicRegistrationFields({ programme, department, batch, setProgramme, setDepartment, setBatch }) {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    fetch(`${API_BASE_URL}/api/academic-catalog`)
+      .then(r => { if (!r.ok) throw new Error("Catalog unavailable"); return r.json(); })
+      .then(value => { if (active) setData(value); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [retry]);
+  if (!data) return failed ? <button type="button" onClick={() => setRetry(n => n + 1)}>Retry loading programmes</button> : <p>Loading programmes…</p>;
+  const currentYear = new Date().getFullYear();
+  const durations = data.durations[programme] || [];
+  const batches = [];
+  for (let year = currentYear; year >= 1950; year--) {
+    for (const duration of durations) batches.push(`${year} - ${year + duration}`);
+  }
+  return <>
+    <Select label="Programme *" value={programme} options={Object.keys(data.catalog)} onChange={p => {
+      setProgramme(p); setDepartment(""); setBatch("");
+    }}/>
+    <Select label="Department *" value={department} options={data.catalog[programme] || []} onChange={d => {
+      setDepartment(d); setBatch("");
+    }}/>
+    <Select label="Batch *" value={batch} options={department ? batches : []} onChange={setBatch}/>
+  </>;
 }
 
 function EmailVerificationStep({
@@ -1613,7 +1585,7 @@ function PasswordStep({ password, setPassword, confirmPassword, setConfirmPasswo
 /* The status comes from the backend user record: PENDING / accepted /  */
 /* rejected.                                                            */
 /* ------------------------------------------------------------------ */
-function RegistrationStatus({ submitted, status, reason, onReset }) {
+function RegistrationStatus({ submitted, status, reason, verifiedResubmission, onReset, onVerified }) {
   const { referenceId, firstName, email } = submitted;
 
   const greeting = firstName ? `, ${firstName}` : "";
@@ -1700,6 +1672,20 @@ function RegistrationStatus({ submitted, status, reason, onReset }) {
         </p>
       )}
 
+      {status === "rejected" && (
+        verifiedResubmission?.token ? (
+          <button
+            className={styles["button"]}
+            type="button"
+            onClick={() => onVerified(verifiedResubmission.token, verifiedResubmission.profile)}
+          >
+            Edit &amp; Resubmit Registration →
+          </button>
+        ) : (
+          <ResubmissionVerification email={email} onVerified={onVerified} />
+        )
+      )}
+
       {status === "accepted" && (
         <button
           className={styles["button"]}
@@ -1713,4 +1699,40 @@ function RegistrationStatus({ submitted, status, reason, onReset }) {
       )}
     </div>
   );
+}
+
+function ResubmissionVerification({ email, onVerified }) {
+  const [sent, setSent] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const request = async (verify = false) => {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/resubmission/${verify ? "verify-otp" : "send-otp"}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, ...(verify ? { otp } : {}) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Verification failed");
+      if (verify) onVerified(data.token, data.profile);
+      else { setSent(true); setOtp(""); }
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  };
+  return <div className={styles["summary"]} style={{ padding: 16 }}>
+    <h3>Correct and resubmit</h3>
+    <p>Verify {email} to edit your profile.</p>
+    {error && <p role="alert">{error}</p>}
+    {sent && <form onSubmit={e => { e.preventDefault(); request(true); }}>
+      <label>Six digit email code
+        <input inputMode="numeric" autoComplete="one-time-code" value={otp} maxLength={6}
+          onChange={e => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required />
+      </label>
+      <button className={styles["button"]} disabled={busy || otp.length !== 6}>Verify and edit profile</button>
+    </form>}
+    <button type="button" className={`${styles["button"]} ${styles["secondary"]}`} disabled={busy} onClick={() => request()}>
+      {busy ? "Please wait…" : sent ? "Resend code" : "Send verification code"}
+    </button>
+  </div>;
 }

@@ -1,6 +1,7 @@
 import { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import api from "../../api/api";
+import CustomSelect from "../../components/common/CustomSelect";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -324,8 +325,7 @@ function IconSelect({ icon: IconCmp, children, ...props }) {
   return (
     <div className={styles.inputWrap}>
       <span className={styles.inputIcon}><IconCmp size={16} /></span>
-      <select {...props} className={styles.select}>{children}</select>
-      <span className={styles.selectChevron}><ChevronDown size={16} /></span>
+      <CustomSelect {...props} style={{ flex: 1 }}>{children}</CustomSelect>
     </div>
   );
 }

@@ -32,6 +32,7 @@ import socialX from "../../assets/social-x.png";
 import socialFacebook from "../../assets/social-facebook.jpg";
 import googlePlayIcon from "../../assets/google-play.png";
 import { getLandingData, getCachedLandingData } from "../../api/landing";
+import { SkeletonBox } from "../../components/common/Skeleton";
 import { getToken, getRole, getUser } from "../../api/session";
 import {
   Users,
@@ -482,9 +483,9 @@ function HeroCardStack({ items = [], interval = 2600, loading = false }) {
           />
         </div>
         <div className={s("hero-carousel-label")}>
-          <strong>Loading alumni...</strong>
+          <SkeletonBox width={150} height={14} style={{ margin: "0 auto 6px" }} />
           <div className={s("hero-carousel-label-meta")}>
-            <span>VEC Alumni Network</span>
+            <SkeletonBox width={110} height={11} style={{ margin: "0 auto" }} />
           </div>
         </div>
       </div>

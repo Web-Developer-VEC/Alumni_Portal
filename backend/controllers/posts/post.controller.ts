@@ -14,6 +14,7 @@ import {
 } from "../../service/recommendation.service.js";
 import { notifyUsersByRole } from "../../utils/createNotification.js";
 import User from "../../models/User.js";
+import AlumniProfile from "../../models/alumniprofile.js";
 
 const JOB_FIELDS = [
   "company",
@@ -457,6 +458,16 @@ function buildPostFilterQuery(query: Request["query"]): Record<string, unknown> 
   return andConditions.length > 0 ? { $and: andConditions } : {};
 }
 
+async function attachAuthorWork<T extends { author?: any }>(posts: T[]): Promise<T[]> {
+  const emails = posts.map(p => p.author?.email).filter(Boolean);
+  const profiles = await AlumniProfile.find({ email: { $in: emails } }).select("email company designation").lean();
+  const byEmail = new Map(profiles.map(p => [p.email?.toLowerCase(), p]));
+  return posts.map(p => {
+    const profile = byEmail.get(p.author?.email?.toLowerCase());
+    return { ...p, author: p.author ? { ...p.author, company: profile?.company || "", designation: profile?.designation || "" } : p.author };
+  });
+}
+
 export const getPosts = async (
   req: Request,
   res: Response
@@ -497,7 +508,8 @@ export const getPosts = async (
             : { createdAt: -1 };
 
       let posts = await Post.find(mongoFilter)
-        .populate("author", "name displayName email profilePic")
+        .select("-reports")
+        .populate("author", "name displayName email role profilePic")
         .populate("comments.user", "name displayName username profilePic")
         .sort(sortObj)
         .lean();
@@ -523,7 +535,7 @@ export const getPosts = async (
       res.status(200).json({
         success: true,
         mode: sortParam === "recent" ? "latest" : mode,
-        posts: enriched,
+        posts: await attachAuthorWork(enriched),
         page,
         limit,
         total,
@@ -535,7 +547,8 @@ export const getPosts = async (
     const ctx = await buildUserRecommendationContext(userId);
 
     let candidates = await Post.find(mongoFilter)
-      .populate("author", "name displayName email profilePic")
+      .select("-reports")
+      .populate("author", "name displayName email role profilePic")
       .populate("comments.user", "name displayName username profilePic")
       .sort({ createdAt: -1 })
       .limit(200)
@@ -572,12 +585,23 @@ export const getPosts = async (
     res.status(200).json({
       success: true,
       mode: "recommended",
-      posts: pagedPosts,
+      posts: await attachAuthorWork(pagedPosts),
       page,
       limit,
       total,
       hasMore: skip + pagedPosts.length < total,
     });
+
+    // Mark shown recommended posts as seen for this user so next visit surfaces fresh items
+    if (userId && !req.query.search && pagedPosts.length > 0) {
+      const shownIds = pagedPosts.map((p: any) => p._id).filter(Boolean);
+      if (shownIds.length > 0) {
+        void Post.updateMany(
+          { _id: { $in: shownIds } },
+          { $addToSet: { viewedBy: new Types.ObjectId(userId) } }
+        ).catch(() => {});
+      }
+    }
   } catch (error) {
     console.error("Fetch posts error:", error);
 
@@ -622,4 +646,16 @@ export const recordPostView = async (
     console.error("recordPostView error:", error);
     res.status(500).json({ success: false, message: "Internal server error" });
   }
+};
+export const getPostById = async (req: Request, res: Response): Promise<void> => {
+  if (!/^[a-f\d]{24}$/i.test(String(req.params.id))) { res.status(400).json({ message: "Invalid post ID" }); return; }
+  const post = await Post.findById(req.params.id)
+    .select("-reports")
+    .populate("author", "name displayName email role profilePic")
+    .populate("comments.user", "name displayName username profilePic").lean();
+  if (!post) { res.status(404).json({ message: "Post not found" }); return; }
+  const [enriched] = await attachAuthorWork([post]);
+  const viewer = extractOptionalUserId(req.headers.authorization);
+  res.json({ post: { ...enriched, isLiked: !!viewer && post.likedBy?.some(id => id.toString() === viewer),
+    isSaved: !!viewer && !!(await User.exists({ _id: viewer, savedPosts: post._id })) } });
 };

@@ -12,6 +12,7 @@ import Profile from "../pages/common/Profile"
 
 import AlumniApproval from "../pages/admin/AlumniApproval";
 import PostApproval from "../pages/admin/PostApproval";
+import AdminDashboard from "../pages/admin/AdminDashboard";
 
 import AdminLayout from "../layouts/AdminLayout";
 import AlumniLayout from "../layouts/AlumniLayout";
@@ -90,6 +91,7 @@ function RouteTitleUpdater() {
             mentor: "Mentorship | VEC Connect",
             "alumni-approval": "Alumni Approvals | VEC Connect",
             "post-approval": "Post Approvals | VEC Connect",
+            dashboard: "Admin Dashboard | VEC Connect",
         };
         if (section === "events" && segments[2]) {
             return; // EventDetails sets the specific event title
@@ -144,6 +146,7 @@ function AppRoute() {
                 <Route path="members" element={<Members />} />
                 <Route path="alumni-approval" element={<AlumniApproval />} />
                 <Route path="post-approval" element={<PostApproval />} />
+                <Route path="dashboard" element={<AdminDashboard />} />
                 <Route path="events" element={<Events />} />
                 <Route path="events/:id" element={<EventDetails />} />
                 <Route path="profile" element={<Profile/>}/>

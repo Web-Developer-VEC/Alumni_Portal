@@ -54,27 +54,16 @@ export const googleLogin = async (
       return;
     }
 
-    // Check alumni approval
+    // Check approval status for non-admin accounts
     if (
-      user.role === "ALUMNI" &&
-      user.status === "PENDING"
+      user.role !== "ADMIN" &&
+      (user.status === "PENDING" || user.status === "REJECTED")
     ) {
+      const firstName = String(user.displayName || user.name || "")
+        .trim()
+        .split(/\s+/)[0] || "";
       res.redirect(
-        `${clientUrl}/login?error=${encodeURIComponent(
-          "Your alumni registration is still waiting for approval.",
-        )}`,
-      );
-      return;
-    }
-
-    if (
-      user.role === "ALUMNI" &&
-      user.status === "REJECTED"
-    ) {
-      res.redirect(
-        `${clientUrl}/login?error=${encodeURIComponent(
-          "Your alumni registration has been rejected.",
-        )}`,
+        `${clientUrl}/login?status=${encodeURIComponent(user.status)}&email=${encodeURIComponent(user.email || "")}&reason=${encodeURIComponent(user.rejectReason || "")}&ref=${encodeURIComponent(user._id.toString())}&name=${encodeURIComponent(firstName)}`,
       );
       return;
     }

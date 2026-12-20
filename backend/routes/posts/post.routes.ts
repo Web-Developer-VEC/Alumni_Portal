@@ -1,9 +1,11 @@
 import express from "express";
 import multer from "multer";
+import { authenticate } from "../../middleware/authenticate.js";
 
 import {
   createPost,
   getPosts,
+  getPostById,
   recordPostView,
 } from "../../controllers/posts/post.controller.js";
 
@@ -17,6 +19,8 @@ import {
   getComments,
   deleteComment,
 } from "../../controllers/posts/likecomment.controller.js";
+import { reportPost } from "../../controllers/HOD/hodcontent.controller.js";
+import { editPost } from "../../controllers/posts/editPost.controller.js";
 const router = express.Router();
 
 // Store files in memory before uploading to S3
@@ -32,6 +36,7 @@ const upload = multer({
 // Create post
 router.post(
   "/",
+  authenticate,
   upload.array("files"),
   createPost
 );
@@ -39,23 +44,28 @@ router.post(
 // Get posts (smart recommended feed by default, paginated)
 router.get("/", getPosts);
 router.get("/feed", getPosts);
+router.get("/:id", getPostById);
+router.patch("/:id", authenticate, editPost);
 
 // Record post view for recommendation feedback
-router.post("/:postId/view", recordPostView);
+router.post("/:postId/view", authenticate, recordPostView);
+
+// Report a post for admin moderation
+router.post("/:postId/report", authenticate, reportPost);
 
 
 // Like / Toggle / Unlike a post
-router.post("/like", likePost);
-router.post("/like/toggle", toggleLike);
-router.delete("/like", unlikePost);
+router.post("/like", authenticate, likePost);
+router.post("/like/toggle", authenticate, toggleLike);
+router.delete("/like", authenticate, unlikePost);
 
 // Share a post
-router.post("/share", sharePost);
-router.post("/:postId/share", sharePost);
+router.post("/share", authenticate, sharePost);
+router.post("/:postId/share", authenticate, sharePost);
 
 // Save / Bookmark a post to user's profile
-router.post("/save", toggleSavePost);
-router.post("/:postId/save", toggleSavePost);
+router.post("/save", authenticate, toggleSavePost);
+router.post("/:postId/save", authenticate, toggleSavePost);
 
 // -----------------------------------------
 // Comments
@@ -65,10 +75,10 @@ router.post("/:postId/save", toggleSavePost);
 router.post("/comments/list", getComments);
 
 // Add a comment     body: { postId, email, Userrole, text }
-router.post("/comments", addComment);
+router.post("/comments", authenticate, addComment);
 
 
 // Delete a comment  body: { postId, commentId, email, Userrole }
-router.delete("/comments", deleteComment);
+router.delete("/comments", authenticate, deleteComment);
 
 export default router;

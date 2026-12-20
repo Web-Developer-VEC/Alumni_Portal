@@ -32,8 +32,11 @@ import {
 } from "lucide-react";
 
 import { getAllEvents } from "../../api/event";
+import { getAlumniMembers } from "../../api/alumni";
 import { fetchConversations, sendMessageApi } from "../../api/messages";
 import { getToken } from "../../api/session";
+import { EventDetailSkeleton } from "../../components/common/Skeleton";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 import "./eventdetails.css";
 
 /* =========================================================
@@ -157,7 +160,7 @@ function getEventMedia(event) {
 }
 
 function getGallery(event) {
-  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean) : [];
+  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean).map(resolveMediaUrl) : [];
 }
 
 function getDaysRemaining(dateValue) {
@@ -545,11 +548,26 @@ export default function EventDetailsPage() {
   const [relatedEvents, setRelatedEvents] = useState([]);
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [alumniProfiles, setAlumniProfiles] = useState([]);
 
   // Hero carousel state
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroHover, setHeroHover] = useState(false);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getAlumniMembers({ limit: 100 })
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setAlumniProfiles(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Fetch event and related events using getAllEvents
   useEffect(() => {
@@ -721,10 +739,7 @@ export default function EventDetailsPage() {
   if (loading && !event) {
     return (
       <main className="ev-detail-page">
-        <div className="ev-detail-container ev-detail-loading">
-          <div className="ev-detail-spinner" />
-          <p>Loading event information...</p>
-        </div>
+        <EventDetailSkeleton />
       </main>
     );
   }
@@ -1025,19 +1040,53 @@ export default function EventDetailsPage() {
                   </h2>
                 </div>
                 <div className="ev-speakers-grid">
-                  {speakers.map((speaker, idx) => (
-                    <div className="ev-speaker-card" key={`${speaker}-${idx}`}>
-                      <div className="ev-speaker-avatar">
-                        {speaker.slice(0, 2).toUpperCase()}
+                  {speakers.map((speaker, idx) => {
+                    const cleanSpeaker = String(speaker || "").trim();
+                    const lowerSpeaker = cleanSpeaker.toLowerCase();
+                    const speakerNamePart = lowerSpeaker.split("(")[0].trim();
+                    const matchedAlum = alumniProfiles.find((a) => {
+                      const alumName = String(a.name || a.fullName || "").trim().toLowerCase();
+                      if (!alumName) return false;
+                      return (
+                        alumName === lowerSpeaker ||
+                        alumName === speakerNamePart ||
+                        lowerSpeaker.startsWith(alumName)
+                      );
+                    });
+                    const avatarUrl = matchedAlum?.profilePhoto || matchedAlum?.profilePic || "";
+                    const initials =
+                      cleanSpeaker
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((w) => w[0]?.toUpperCase() || "")
+                        .join("") || "GS";
+
+                    return (
+                      <div className="ev-speaker-card" key={`${speaker}-${idx}`}>
+                        <div className="ev-speaker-avatar">
+                          {avatarUrl ? (
+                            <img
+                              src={avatarUrl}
+                              alt={cleanSpeaker}
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                                if (e.currentTarget.nextSibling) {
+                                  e.currentTarget.nextSibling.style.display = "grid";
+                                }
+                              }}
+                            />
+                          ) : null}
+                          <span style={{ display: avatarUrl ? "none" : "grid", placeItems: "center", width: "100%", height: "100%" }}>
+                            {initials}
+                          </span>
+                        </div>
+                        <div className="ev-speaker-info">
+                          <span className="ev-speaker-name">{cleanSpeaker}</span>
+                        </div>
                       </div>
-                      <div className="ev-speaker-info">
-                        <span className="ev-speaker-name">{speaker}</span>
-                        <span className="ev-speaker-role">
-                          Featured Speaker
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}

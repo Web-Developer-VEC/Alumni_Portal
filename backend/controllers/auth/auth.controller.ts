@@ -1,10 +1,12 @@
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import User from "../../models/User.js";
+import Profile from "../../models/alumniprofile.js";
 import Otp from "../../service/Otp.js";
 import { sendEmail } from "../../service/sendEmail.js";
 import { getOtpEmailTemplate } from "../../utils/emailTemplates.js";
 import jwt from "jsonwebtoken";
+import { signResubmissionToken } from "./resubmission.controller.js";
 
 // Generate a random 6-digit OTP
 const generateOTP = () => {
@@ -22,24 +24,7 @@ export const sendOTP = async (req: Request, res: Response): Promise<void> => {
 
     const formattedEmail = email.toLowerCase().trim();
 
-    // Check if user already exists
-    const existingUser = await User.findOne({
-      $or: [{ email: formattedEmail }, { email: email.trim() }],
-    });
-
-    if (existingUser) {
-      if (existingUser.status === "APPROVED") {
-        res.status(400).json({ message: "Email already exists. Please Login.", existUser: true });
-        return;
-      }
-      if (existingUser.status === "REJECTED") {
-        res.status(400).json({ message: "Your registration has been rejected.", existUser: true, reason: existingUser.rejectReason });
-        return;
-      }
-      // If user is in PENDING status, allow user to send OTP
-    }
-
-    // Generate OTP
+    // Always send OTP first so approval/rejection status is only revealed after email verification.
     const otpCode = generateOTP();
 
     // Remove any existing OTP for this email
@@ -92,24 +77,68 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Check again if user exists
-    const existingUser = await User.findOne({
+    await Otp.deleteMany({
       $or: [{ email: formattedEmail }, { email: email.trim() }],
     });
 
+    // After email OTP is verified, inspect account approval status
+    const existingUser = await User.findOne({
+      $or: [{ email: formattedEmail }, { email: email.trim() }],
+    }).lean();
+
     if (existingUser) {
+      const profile = await Profile.findOne({
+        $or: [{ email: formattedEmail }, { email: email.trim() }],
+      }).lean();
+      const firstName = String(
+        profile?.fullName || existingUser.displayName || existingUser.name || ""
+      )
+        .trim()
+        .split(/\s+/)[0] || "";
+      const referenceId = existingUser._id.toString();
+
       if (existingUser.status === "APPROVED") {
-        res.status(400).json({ message: "Email already exists" });
+        res.status(200).json({
+          verified: true,
+          existUser: true,
+          status: "APPROVED",
+          email: formattedEmail,
+          referenceId,
+          firstName,
+          message: "Email verified. Your registration is already approved.",
+        });
         return;
       }
       if (existingUser.status === "REJECTED") {
-        res.status(400).json({ message: "Your registration has been rejected." });
+        const resubmissionToken = signResubmissionToken(referenceId);
+        res.status(200).json({
+          verified: true,
+          existUser: true,
+          status: "REJECTED",
+          email: formattedEmail,
+          referenceId,
+          firstName,
+          reason: existingUser.rejectReason || "",
+          resubmissionToken,
+          profile: profile || { email: formattedEmail },
+          message: "Email verified. Your registration was not approved.",
+        });
         return;
       }
-      // If user is in PENDING status, allow verification to proceed
+
+      res.status(200).json({
+        verified: true,
+        existUser: true,
+        status: "PENDING",
+        email: formattedEmail,
+        referenceId,
+        firstName,
+        message: "OTP verified successfully",
+      });
+      return;
     }
 
-    res.status(200).json({ message: "OTP verified successfully" });
+    res.status(200).json({ verified: true, existUser: false, message: "OTP verified successfully" });
   } catch (error) {
     console.error("register (verifyOTP) Error:", error);
     res.status(500).json({ message: "Internal server error" });
@@ -218,27 +247,25 @@ export const login = async (
       return;
     }
 
-    // Check alumni approval
+    // Check approval status for non-admin accounts
     if (
-      user.role === "ALUMNI" &&
-      user.status === "PENDING"
+      user.role !== "ADMIN" &&
+      (user.status === "PENDING" || user.status === "REJECTED")
     ) {
+      const firstName = String(user.displayName || user.name || "")
+        .trim()
+        .split(/\s+/)[0] || "";
       res.status(403).json({
         success: false,
+        status: user.status,
+        email: user.email,
+        referenceId: user._id.toString(),
+        firstName,
+        reason: user.rejectReason || "",
         message:
-          "Your alumni registration is still pending approval.",
-      });
-      return;
-    }
-
-    if (
-      user.role === "ALUMNI" &&
-      user.status === "REJECTED"
-    ) {
-      res.status(403).json({
-        success: false,
-        message:
-          "Your alumni registration has been rejected.",
+          user.status === "REJECTED"
+            ? "Your registration has been rejected."
+            : "Your registration is still pending approval.",
       });
       return;
     }

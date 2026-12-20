@@ -1,4 +1,8 @@
-import React, { useEffect, useState } from "react";
+import { confirmAction } from "../../components/common/PortalConfirm";
+import { GalleryGridSkeleton } from "../../components/common/Skeleton";
+import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     X,
     ChevronLeft,
@@ -13,6 +17,7 @@ import { useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
     getGalleries,
+    getGalleryByIdApi,
     createGalleryApi,
     addGalleryImagesApi,
     deleteGalleriesApi,
@@ -148,7 +153,7 @@ const addCover = (album) => ({
 const mapGalleryToAlbum = (gallery) => {
     const photos = (gallery.images || []).map((img) => ({
         id: img._id,
-        url: img.imageUrl,
+        url: resolveMediaUrl(img.imageUrl),
     }));
     return {
         id: gallery._id,
@@ -158,6 +163,8 @@ const mapGalleryToAlbum = (gallery) => {
     };
 };
 
+const ALBUMS_PER_PAGE = 9;
+
 const Gallery = () => {
     const location = useLocation();
 
@@ -165,7 +172,11 @@ const Gallery = () => {
 
     const [albums, setAlbums] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    const loadMoreRef = useRef(null);
 
     const [selectedAlbumId, setSelectedAlbumId] = useState(null);
     const [photoIndex, setPhotoIndex] = useState(null);
@@ -187,10 +198,12 @@ const Gallery = () => {
         const loadGalleries = async () => {
             try {
                 setLoading(true);
-                const res = await getGalleries();
+                const res = await getGalleries({ page: 1, limit: ALBUMS_PER_PAGE });
                 if (!mounted) return;
                 const mapped = (res.galleries || []).map(mapGalleryToAlbum);
                 setAlbums(mapped);
+                setPage(1);
+                setHasMore(Boolean(res?.hasMore));
             } catch (err) {
                 console.error("Failed to load galleries:", err);
                 toast.error("Failed to load gallery albums.");
@@ -203,6 +216,57 @@ const Gallery = () => {
             mounted = false;
         };
     }, []);
+
+    const loadMoreAlbums = useCallback(async () => {
+        if (loading || loadingMore || !hasMore) return;
+        setLoadingMore(true);
+        try {
+            const nextPage = page + 1;
+            const res = await getGalleries({ page: nextPage, limit: ALBUMS_PER_PAGE });
+            const mapped = (res.galleries || []).map(mapGalleryToAlbum);
+            if (mapped.length > 0) {
+                setAlbums((prev) => {
+                    const seen = new Set(prev.map((a) => String(a.id)));
+                    const unique = mapped.filter((a) => !seen.has(String(a.id)));
+                    return unique.length > 0 ? [...prev, ...unique] : prev;
+                });
+            }
+            setPage(nextPage);
+            setHasMore(Boolean(res?.hasMore));
+        } catch (err) {
+            console.error("Failed to load more galleries:", err);
+        } finally {
+            setLoadingMore(false);
+        }
+    }, [loading, loadingMore, hasMore, page]);
+
+    useEffect(() => {
+        const el = loadMoreRef.current;
+        if (!el || loading || !hasMore) return;
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    loadMoreAlbums();
+                }
+            },
+            { rootMargin: "240px" }
+        );
+
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [loading, hasMore, loadMoreAlbums]);
+
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key !== "Escape") return;
+            if (photoIndex !== null) setPhotoIndex(null);
+            else if (selectedAlbumId) setSelectedAlbumId(null);
+            else if (showAddGallery) setShowAddGallery(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [photoIndex, selectedAlbumId, showAddGallery]);
 
     useEffect(() => {
         if (!albums.length) return;
@@ -225,6 +289,30 @@ const Gallery = () => {
                 }
                 return;
             }
+            let active = true;
+            getGalleryByIdApi(albumIdParam)
+                .then((res) => {
+                    if (!active || !res?.gallery) return;
+                    const mappedAlbum = mapGalleryToAlbum(res.gallery);
+                    setAlbums((prev) =>
+                        prev.some((a) => String(a.id) === String(mappedAlbum.id))
+                            ? prev
+                            : [mappedAlbum, ...prev]
+                    );
+                    setSelectedAlbumId(mappedAlbum.id);
+                    if (imageIdParam && Array.isArray(mappedAlbum.photos)) {
+                        const imgIdx = mappedAlbum.photos.findIndex(
+                            (p) => String(p.id) === String(imageIdParam)
+                        );
+                        setPhotoIndex(imgIdx >= 0 ? imgIdx : null);
+                    } else {
+                        setPhotoIndex(null);
+                    }
+                })
+                .catch(() => {});
+            return () => {
+                active = false;
+            };
         }
 
         if (searchParam) {
@@ -326,7 +414,7 @@ const Gallery = () => {
     const deleteGallery = async (album) => {
         if (!isAdmin || !isEditMode) return;
 
-        const confirmed = window.confirm(
+        const confirmed = await confirmAction(
             `Delete "${album.title}" from the gallery?`
         );
 
@@ -362,7 +450,7 @@ const Gallery = () => {
 
         if (selected.length === 0) return;
 
-        const confirmed = window.confirm(
+        const confirmed = await confirmAction(
             `Delete ${selected.length} selected image${
                 selected.length > 1 ? "s" : ""
             } from "${album.title}"?`
@@ -544,12 +632,12 @@ const Gallery = () => {
             </div>
 
             {/* ALBUM GRID */}
-            {albums.length === 0 ? (
+            {loading && albums.length === 0 ? (
+                <GalleryGridSkeleton count={6} />
+            ) : albums.length === 0 ? (
                 <>
                     <p className={styles["gallery-status"]}>
-                        {loading
-                            ? "Loading gallery..."
-                            : "No photos have been added yet."}
+                        No photos have been added yet.
                     </p>
                     {isAdmin && !loading && (
                         <div className={styles["gallery-grid"]}>
@@ -719,6 +807,14 @@ const Gallery = () => {
                 </div>
             )}
 
+            {!loading && albums.length > 0 && (hasMore || loadingMore) && (
+                <InfiniteScrollLoader
+                    ref={loadMoreRef}
+                    loading={loadingMore}
+                    label="Loading more albums..."
+                />
+            )}
+
             {/* ALBUM MODAL */}
             {selectedAlbum && (
                 <div
@@ -729,23 +825,29 @@ const Gallery = () => {
                         className={styles["album-modal"]}
                         onClick={(event) => event.stopPropagation()}
                     >
-                        <button
-                            type="button"
-                            className={styles["album-close"]}
-                            onClick={closeAlbum}
-                        >
-                            <X size={20} />
-                        </button>
-
                         <div className={styles["album-header"]}>
-                            <div>
-                                <span>PHOTO ALBUM</span>
-                                <h2>{selectedAlbum.title}</h2>
+                            <div className={styles["album-header-left"]}>
+                                <span className={styles["album-header-icon"]} aria-hidden="true">
+                                    <Images size={19} />
+                                </span>
+                                <div>
+                                    <span className={styles["album-eyebrow"]}>PHOTO ALBUM</span>
+                                    <h2>{selectedAlbum.title}</h2>
+                                </div>
                             </div>
 
                             <div className={styles["album-count"]}>
-                                {selectedAlbum.photos.length} Photos
+                                {selectedAlbum.photos.length} {selectedAlbum.photos.length === 1 ? "Photo" : "Photos"}
                             </div>
+
+                            <button
+                                type="button"
+                                className={styles["album-close"]}
+                                onClick={closeAlbum}
+                                aria-label="Close album"
+                            >
+                                <X size={20} />
+                            </button>
                         </div>
 
                         <div className={styles["album-grid"]}>

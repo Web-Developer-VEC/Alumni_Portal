@@ -11,6 +11,8 @@ export interface IUser {
   rejectReason?: string;
   username?: string;
   profilePic?: string;
+  needsStudentOnboarding?: boolean;
+  registrationResubmittedAt?: Date;
   savedPosts?: Types.ObjectId[];
   createdAt?: Date;
   updatedAt?: Date;
@@ -28,6 +30,8 @@ const userSchema = new mongoose.Schema<IUser>(
     rejectReason: { type: String },
     username: { type: String },
     profilePic: { type: String },
+    needsStudentOnboarding: { type: Boolean, default: false },
+    registrationResubmittedAt: { type: Date },
     savedPosts: { type: [mongoose.Schema.Types.ObjectId], ref: "Post", default: [] },
   },
   { timestamps: true }

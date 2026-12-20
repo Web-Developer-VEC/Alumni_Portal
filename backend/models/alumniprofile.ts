@@ -1,6 +1,15 @@
 import mongoose, { type Document } from "mongoose";
 
 export interface IAlumniProfile extends Document {
+  contributions?: {
+    attendAlumniEvents: boolean;
+    mentorStudents: boolean;
+    internshipOpportunities: boolean;
+    jobOpportunities: boolean;
+    guestLectures: boolean;
+    supportCollegeActivities: boolean;
+    donations: boolean;
+  };
   email?: string;
   fullName?: string;
   profilePic?: string;
@@ -17,6 +26,7 @@ export interface IAlumniProfile extends Document {
   country?: string;
   pincode?: string;
   company?: string;
+  currentStatus?: string;
   designation?: string;
   industry?: string;
   workLocation?: string;
@@ -28,6 +38,15 @@ export interface IAlumniProfile extends Document {
 
 const alumniSchema = new mongoose.Schema(
   {
+    contributions: {
+      attendAlumniEvents: { type: Boolean, default: false },
+      mentorStudents: { type: Boolean, default: false },
+      internshipOpportunities: { type: Boolean, default: false },
+      jobOpportunities: { type: Boolean, default: false },
+      guestLectures: { type: Boolean, default: false },
+      supportCollegeActivities: { type: Boolean, default: false },
+      donations: { type: Boolean, default: false },
+    },
     // Section 1: Basic Info
     email: { type: String },
     fullName: { type: String },
@@ -51,6 +70,7 @@ const alumniSchema = new mongoose.Schema(
 
     // Section 4: Professional/Current Status Info
     company: { type: String },
+    currentStatus: { type: String },
     designation: { type: String },
     industry: { type: String },
     workLocation: { type: String },

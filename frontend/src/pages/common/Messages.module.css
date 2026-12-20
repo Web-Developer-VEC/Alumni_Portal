@@ -1014,6 +1014,29 @@
     background: #f3f4f6;
 }
 
+.singleEmojiPop {
+    font-size: 58px;
+    line-height: 1.1;
+    display: inline-block;
+    transform-origin: center bottom;
+    animation: emojiPop 1.8s ease-in-out infinite;
+}
+
+@keyframes emojiPop {
+    0%, 100% {
+        transform: translateY(0) scale(1);
+    }
+    50% {
+        transform: translateY(-4px) scale(1.08);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .singleEmojiPop {
+        animation: none;
+    }
+}
+
 .typingIndicator {
     font-size: 11.5px;
     color: #7a1f2b;

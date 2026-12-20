@@ -1,7 +1,12 @@
 import api from "./api";
 
-export const getGalleries = async () => {
-  const res = await api.get("/gallery");
+export const getGalleries = async (params = {}) => {
+  const res = await api.get("/gallery", { params });
+  return res.data;
+};
+
+export const getGalleryByIdApi = async (galleryId) => {
+  const res = await api.get(`/gallery/${galleryId}`);
   return res.data;
 };
 

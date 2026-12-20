@@ -3239,3 +3239,10 @@
   font-size: 10px;
   color: var(--muted);
 }
+
+.ev-section-admin-bar > div > div > button {
+  text-align: left; padding: 8px 12px; border: 0; background: transparent;
+  color: #650000; border-radius: 7px; cursor: pointer; font: inherit;
+}
+.ev-section-admin-bar > div > div > button:hover { background: #faf1e8; }
+.ev-filter-bar .ev-section-admin-bar { margin-bottom: 8px; }

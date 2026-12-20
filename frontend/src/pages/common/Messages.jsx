@@ -44,6 +44,8 @@ import {
     deleteMessageApi,
 } from "../../api/messages";
 import styles from "./Messages.module.css";
+import { MessagesListSkeleton } from "../../components/common/Skeleton";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 
 const QUICK_EMOJIS = [
     "👍", "❤️", "😂", "🎉", "👏", "🔥",
@@ -59,6 +61,103 @@ const ANIMATED_EMOJIS = {
     "🔥": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f525/lottie.json",
     "🙏": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f64f/lottie.json",
     "😍": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60d/lottie.json",
+    "💯": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4af/lottie.json",
+    "✨": "https://fonts.gstatic.com/s/e/notoemoji/latest/2728/lottie.json",
+    "🤝": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f91d/lottie.json",
+    "🚀": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f680/lottie.json",
+};
+
+const notoLottieCache = new Map(Object.entries(ANIMATED_EMOJIS));
+const notoInflight = new Map();
+
+const getNotoEmojiCandidates = (emoji) => {
+    const trimmed = String(emoji || "").trim();
+    const full = Array.from(trimmed)
+        .map((c) => c.codePointAt(0)?.toString(16))
+        .filter(Boolean)
+        .join("_");
+    const noFe0f = Array.from(trimmed)
+        .map((c) => c.codePointAt(0)?.toString(16))
+        .filter((h) => h && h !== "fe0f")
+        .join("_");
+    return Array.from(new Set([full, noFe0f].filter(Boolean))).map(
+        (hex) => `https://fonts.gstatic.com/s/e/notoemoji/latest/${hex}/lottie.json`
+    );
+};
+
+const resolveNotoLottieUrl = async (emoji) => {
+    const key = String(emoji || "").trim();
+    if (notoLottieCache.has(key)) return notoLottieCache.get(key);
+    if (notoInflight.has(key)) return notoInflight.get(key);
+
+    const task = (async () => {
+        for (const url of getNotoEmojiCandidates(key)) {
+            try {
+                const res = await fetch(url, { method: "HEAD" });
+                if (res.ok) {
+                    notoLottieCache.set(key, url);
+                    return url;
+                }
+            } catch {
+                // ignore network failure
+            }
+        }
+        notoLottieCache.set(key, null);
+        return null;
+    })();
+
+    notoInflight.set(key, task);
+    try {
+        return await task;
+    } finally {
+        notoInflight.delete(key);
+    }
+};
+
+function AnimatedOrLargeEmoji({ emoji }) {
+    const key = String(emoji || "").trim();
+    const [lottieUrl, setLottieUrl] = useState(() =>
+        notoLottieCache.has(key) ? notoLottieCache.get(key) : undefined
+    );
+
+    useEffect(() => {
+        if (notoLottieCache.has(key)) {
+            setLottieUrl(notoLottieCache.get(key));
+            return;
+        }
+        let active = true;
+        resolveNotoLottieUrl(key).then((url) => {
+            if (active) setLottieUrl(url);
+        });
+        return () => {
+            active = false;
+        };
+    }, [key]);
+
+    if (lottieUrl) {
+        return (
+            <dotlottie-wc
+                src={lottieUrl}
+                autoplay
+                loop
+                style={{
+                    width: "64px",
+                    height: "64px",
+                    display: "block",
+                }}
+            />
+        );
+    }
+
+    return <span className={styles.singleEmojiPop}>{key}</span>;
+}
+
+const isSingleEmojiOnly = (value) => {
+    const trimmed = String(value || "").trim();
+    if (!trimmed || trimmed.length > 24) return false;
+    return /^(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)$/u.test(
+        trimmed
+    );
 };
 
 const DoubleForwardIcon = ({ size = 14 }) => (
@@ -530,7 +629,7 @@ const renderTextWithLinks = (text) => {
 
 const mapApiMessage = (msg, myId) => {
     const attachments = (msg.attachments || []).map((a) => ({
-        url: a.url,
+        url: resolveMediaUrl(a.url),
         fileName: a.fileName,
         fileType: a.mimeType || a.fileType,
         fileSize: a.size || a.fileSize,
@@ -606,7 +705,7 @@ const mapApiConversation = (conv, myId) => {
             name: other.displayName || other.name || other.email || "User",
             email: other.email || "",
             role: other.role || "ALUMNI",
-            profilePic: other.profilePic || "",
+            profilePic: resolveMediaUrl(other.profilePic || ""),
             department: other.department || "",
             batch: other.batch || "",
             programme: other.programme || "",
@@ -685,6 +784,7 @@ const Messages = () => {
     const [showMoreMenu, setShowMoreMenu] = useState(false);
 
     // Composer state
+    const [initialLoading, setInitialLoading] = useState(true);
     const [draft, setDraft] = useState("");
     const [replyingTo, setReplyingTo] = useState(null);
     const [editingMsg, setEditingMsg] = useState(null);
@@ -741,6 +841,7 @@ const Messages = () => {
     const endRef = useRef(null);
     const imgInputRef = useRef(null);
     const docInputRef = useRef(null);
+    const sendingRef = useRef(false);
 
     const activeConv = useMemo(
         () => conversations.find((c) => c.id === activeConvId) || null,
@@ -899,6 +1000,8 @@ const Messages = () => {
                 }
             } catch (err) {
                 console.error("Failed to load messaging data:", err);
+            } finally {
+                if (mounted) setInitialLoading(false);
             }
         };
         loadInitial();
@@ -944,6 +1047,20 @@ const Messages = () => {
             setMessagesByConv((prev) => {
                 const existing = prev[conversationId] || [];
                 if (existing.some((m) => m.id === mapped.id)) return prev;
+                // Replace matching optimistic temp message in-place so socket + HTTP response never duplicate
+                if (mapped.senderId === myId) {
+                    const tempIdx = existing.findIndex(
+                        (m) =>
+                            String(m.id).startsWith("temp_") &&
+                            m.senderId === myId &&
+                            String(m.content || "") === String(mapped.content || "")
+                    );
+                    if (tempIdx !== -1) {
+                        const replaced = [...existing];
+                        replaced[tempIdx] = mapped;
+                        return { ...prev, [conversationId]: replaced };
+                    }
+                }
                 return { ...prev, [conversationId]: [...existing, mapped] };
             });
             setConversations((prev) => {
@@ -1268,34 +1385,87 @@ const Messages = () => {
 
         const text = draft.trim();
         if (!extraPayload && !text && pendingFiles.length === 0) return;
+        if (sendingRef.current) return;
+        sendingRef.current = true;
+
+        const targetConvId = activeConvId;
+        const targetParticipantId = activeConv.participant.id;
+        const filesToSend = extraPayload ? [] : [...pendingFiles];
+        const msgText = extraPayload ? extraPayload.content || "" : text;
+        const replySnapshot = replyingTo;
+        const replyPayload = replySnapshot
+            ? {
+                  id: replySnapshot.id,
+                  senderName:
+                      replySnapshot.senderId === myId
+                          ? "You"
+                          : activeConv?.participant?.name || "User",
+                  content: replySnapshot.content || replySnapshot.messageType,
+                  messageType: replySnapshot.messageType,
+              }
+            : null;
+
+        const tempId =
+            filesToSend.length === 0
+                ? `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+                : null;
+
+        // Instant optimistic UI update & input clear
+        if (!extraPayload) {
+            setDraft("");
+            setPendingFiles([]);
+        }
+        setReplyingTo(null);
+
+        if (tempId) {
+            const optimisticMsg = {
+                id: tempId,
+                senderId: myId,
+                messageType: extraPayload?.messageType || "text",
+                content: msgText,
+                attachments: [],
+                sharedPost: extraPayload?.sharedPost || null,
+                sharedProfile: extraPayload?.sharedProfile || null,
+                replyTo: replyPayload,
+                reactions: [],
+                readBy: [myId],
+                deliveredTo: [myId],
+                createdAt: new Date().toISOString(),
+                sending: true,
+            };
+            setMessagesByConv((prev) => ({
+                ...prev,
+                [targetConvId]: [...(prev[targetConvId] || []), optimisticMsg],
+            }));
+            setConversations((prev) =>
+                prev.map((c) =>
+                    c.id === targetConvId
+                        ? {
+                              ...c,
+                              lastMessageText: msgText || "Attachment",
+                              lastMessageAt: optimisticMsg.createdAt,
+                          }
+                        : c
+                )
+            );
+        }
 
         try {
-            const replyPayload = replyingTo
-                ? {
-                      id: replyingTo.id,
-                      senderName:
-                          replyingTo.senderId === myId
-                              ? "You"
-                              : activeConv?.participant?.name || "User",
-                      content: replyingTo.content || replyingTo.messageType,
-                      messageType: replyingTo.messageType,
-                  }
-                : null;
             const res = await sendMessageApi({
-                receiverId: activeConv.participant.id,
-                text: extraPayload ? extraPayload.content || "" : text,
-                files: extraPayload ? [] : pendingFiles,
+                receiverId: targetParticipantId,
+                text: msgText,
+                files: filesToSend,
                 replyTo: replyPayload,
                 messageType: extraPayload?.messageType,
                 sharedProfile: extraPayload?.sharedProfile || null,
                 sharedPost: extraPayload?.sharedPost || null,
             });
-            const realConvId = res.conversation?.id || activeConvId;
+            const realConvId = res.conversation?.id || targetConvId;
             const mappedMsg = mapApiMessage(res.message, myId);
 
             setConversations((prev) =>
                 prev.map((c) => {
-                    if (c.id !== activeConvId && c.id !== realConvId) return c;
+                    if (c.id !== targetConvId && c.id !== realConvId) return c;
                     return {
                         ...c,
                         id: realConvId,
@@ -1320,29 +1490,47 @@ const Messages = () => {
             );
 
             setMessagesByConv((prev) => {
-                const currentList = prev[realConvId] || prev[activeConvId] || [];
+                const currentList = prev[realConvId] || prev[targetConvId] || [];
                 const alreadyExists = currentList.some((m) => m.id === mappedMsg.id);
-                const updated = alreadyExists
-                    ? currentList
-                    : [...currentList, mappedMsg];
+                let updated;
+                if (alreadyExists) {
+                    updated = tempId
+                        ? currentList.filter((m) => m.id !== tempId)
+                        : currentList;
+                } else if (tempId && currentList.some((m) => m.id === tempId)) {
+                    updated = currentList.map((m) =>
+                        m.id === tempId ? mappedMsg : m
+                    );
+                } else {
+                    updated = [...currentList, mappedMsg];
+                }
                 const next = { ...prev, [realConvId]: updated };
-                if (activeConvId !== realConvId) {
-                    delete next[activeConvId];
+                if (targetConvId !== realConvId) {
+                    delete next[targetConvId];
                 }
                 return next;
             });
 
-            if (activeConvId !== realConvId) {
+            if (targetConvId !== realConvId) {
                 setActiveConvId(realConvId);
             }
-
-            setDraft("");
-            setPendingFiles([]);
-            setReplyingTo(null);
         } catch (err) {
+            if (tempId) {
+                setMessagesByConv((prev) => ({
+                    ...prev,
+                    [targetConvId]: (prev[targetConvId] || []).filter(
+                        (m) => m.id !== tempId
+                    ),
+                }));
+            }
+            if (!extraPayload && msgText) {
+                setDraft((prevDraft) => prevDraft || msgText);
+            }
             toast.warn(
                 err.response?.data?.message || "Failed to send message."
             );
+        } finally {
+            sendingRef.current = false;
         }
     };
 
@@ -1698,7 +1886,9 @@ const Messages = () => {
                         ))}
                     </div>
 
-                    {filteredConversations.length === 0 ? (
+                    {initialLoading ? (
+                        <MessagesListSkeleton count={6} />
+                    ) : filteredConversations.length === 0 ? (
                         <div className={styles.emptyCenter}>
                             <div className={styles.emptyIcon}>
                                 <MessageSquare size={24} />
@@ -2061,18 +2251,24 @@ const Messages = () => {
                                             (msg.readBy || []).length > 1;
                                         const isDelivered =
                                             (msg.deliveredTo || []).length > 1;
-                                        const isAnimatedEmoji =
+                                        const hasOnlyText =
                                             !msg.deletedAt &&
-                                            Boolean(
-                                                ANIMATED_EMOJIS[
-                                                    String(msg.content || "").trim()
-                                                ]
-                                            ) &&
                                             (!msg.attachments ||
                                                 msg.attachments.length === 0) &&
                                             !msg.sharedPost &&
                                             !msg.sharedProfile &&
                                             !msg.replyTo;
+                                        const isAnimatedEmoji =
+                                            hasOnlyText &&
+                                            Boolean(
+                                                ANIMATED_EMOJIS[
+                                                    String(msg.content || "").trim()
+                                                ]
+                                            );
+                                        const isSingleEmoji =
+                                            hasOnlyText &&
+                                            (isAnimatedEmoji ||
+                                                isSingleEmojiOnly(msg.content));
 
                                         return (
                                             <React.Fragment key={msg.id}>
@@ -2104,7 +2300,7 @@ const Messages = () => {
                                                                 : ""
                                                         }`}
                                                         style={
-                                                            isAnimatedEmoji
+                                                            isSingleEmoji
                                                                 ? {
                                                                       background: "transparent",
                                                                       border: "none",
@@ -2279,26 +2475,9 @@ const Messages = () => {
                                                                     )}
 
                                                                 {msg.content &&
-                                                                    (ANIMATED_EMOJIS[
-                                                                        String(
-                                                                            msg.content
-                                                                        ).trim()
-                                                                    ] ? (
-                                                                        <dotlottie-wc
-                                                                            src={
-                                                                                ANIMATED_EMOJIS[
-                                                                                    String(
-                                                                                        msg.content
-                                                                                    ).trim()
-                                                                                ]
-                                                                            }
-                                                                            autoplay
-                                                                            loop
-                                                                            style={{
-                                                                                width: "64px",
-                                                                                height: "64px",
-                                                                                display: "block",
-                                                                            }}
+                                                                    (isSingleEmoji ? (
+                                                                        <AnimatedOrLargeEmoji
+                                                                            emoji={msg.content}
                                                                         />
                                                                     ) : (
                                                                         <p
@@ -2559,7 +2738,7 @@ const Messages = () => {
                                                                 styles.msgMeta
                                                             }
                                                             style={
-                                                                isAnimatedEmoji
+                                                                isSingleEmoji
                                                                     ? { color: "#6b7280" }
                                                                     : undefined
                                                             }
@@ -2721,108 +2900,19 @@ const Messages = () => {
                                                                 className={
                                                                     styles.msgActionBtn
                                                                 }
-                                                                title="Forward"
-                                                                onClick={() => {
-                                                                    setForwardMsg(
-                                                                        msg
-                                                                    );
-                                                                    setPickerQuery(
-                                                                        ""
-                                                                    );
-                                                                    setModalType(
-                                                                        "forward"
-                                                                    );
+                                                                title="More actions (or right-click)"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    const rect = e.currentTarget.getBoundingClientRect();
+                                                                    const menuW = 200;
+                                                                    const menuH = isOwn ? 280 : 200;
+                                                                    const x = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
+                                                                    const y = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menuH - 8));
+                                                                    setMsgContextMenu({ msg, isOwn, x, y });
                                                                 }}
                                                             >
-                                                                <DoubleForwardIcon
-                                                                    size={14}
-                                                                />
+                                                                <MoreVertical size={13} />
                                                             </button>
-                                                            {msg.content && (
-                                                                <button
-                                                                    type="button"
-                                                                    className={
-                                                                        styles.msgActionBtn
-                                                                    }
-                                                                    title="Copy"
-                                                                    onClick={() => {
-                                                                        navigator.clipboard?.writeText(
-                                                                            msg.content
-                                                                        );
-                                                                        toast.success(
-                                                                            "Copied"
-                                                                        );
-                                                                    }}
-                                                                >
-                                                                    <Copy
-                                                                        size={13}
-                                                                    />
-                                                                </button>
-                                                            )}
-                                                            {isOwn && (
-                                                                <>
-                                                                    {msg.content && (
-                                                                        <button
-                                                                            type="button"
-                                                                            className={
-                                                                                styles.msgActionBtn
-                                                                            }
-                                                                            title="Edit"
-                                                                            onClick={() => {
-                                                                                setEditingMsg(
-                                                                                    msg
-                                                                                );
-                                                                                setDraft(
-                                                                                    msg.content
-                                                                                );
-                                                                                setReplyingTo(
-                                                                                    null
-                                                                                );
-                                                                            }}
-                                                                        >
-                                                                            <Pencil
-                                                                                size={
-                                                                                    13
-                                                                                }
-                                                                            />
-                                                                        </button>
-                                                                    )}
-                                                                    <button
-                                                                        type="button"
-                                                                        className={
-                                                                            styles.msgActionBtn
-                                                                        }
-                                                                        title="Delete"
-                                                                        onClick={() =>
-                                                                            setDeleteConfirmMsg({
-                                                                                msg,
-                                                                                isOwn,
-                                                                            })
-                                                                        }
-                                                                    >
-                                                                        <Trash2
-                                                                            size={
-                                                                                13
-                                                                            }
-                                                                        />
-                                                                    </button>
-                                                                </>
-                                                            )}
-                                                            {!isOwn && (
-                                                                <button
-                                                                    type="button"
-                                                                    className={styles.msgActionBtn}
-                                                                    title="Delete"
-                                                                    onClick={() =>
-                                                                        setDeleteConfirmMsg({
-                                                                            msg,
-                                                                            isOwn: false,
-                                                                        })
-                                                                    }
-                                                                >
-                                                                    <Trash2 size={13} />
-                                                                </button>
-                                                            )}
                                                         </div>
                                                     )}
                                                 </div>
@@ -3004,21 +3094,7 @@ const Messages = () => {
                                                             setShowEmojiPicker(false);
                                                         }}
                                                     >
-                                                        {animUrl ? (
-                                                            <dotlottie-wc
-                                                                src={animUrl}
-                                                                autoplay
-                                                                loop
-                                                                style={{
-                                                                    width: "30px",
-                                                                    height: "30px",
-                                                                    display: "block",
-                                                                    pointerEvents: "none",
-                                                                }}
-                                                            />
-                                                        ) : (
-                                                            em
-                                                        )}
+                                                        {em}
                                                     </button>
                                                 );
                                             })}
@@ -3058,7 +3134,8 @@ const Messages = () => {
                                         onKeyDown={(e) => {
                                             if (
                                                 e.key === "Enter" &&
-                                                !e.shiftKey
+                                                !e.shiftKey &&
+                                                !e.repeat
                                             ) {
                                                 e.preventDefault();
                                                 handleSend();
