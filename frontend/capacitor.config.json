@@ -1,0 +1,8 @@
+{
+  "appId": "org.vec.alumniconnect",
+  "appName": "VEC Connect",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

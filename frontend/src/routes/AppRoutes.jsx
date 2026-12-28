@@ -1,5 +1,8 @@
 import { useEffect } from "react";
 import { Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
+import { App as CapApp } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
 import { getToken, getRole, getUser } from "../api/session";
 
 import LandingPage from "../pages/Landing/LandingPage";
@@ -71,6 +74,20 @@ const ROUTE_TITLES = {
 
 function RouteTitleUpdater() {
     const { pathname, hash } = useLocation();
+    const navigate = useNavigate();
+
+    useEffect(() => {
+        if (!Capacitor.isNativePlatform()) return;
+        const listenerPromise = CapApp.addListener("appUrlOpen", async ({ url }) => {
+            if (!url || !url.startsWith("org.vec.alumniconnect://auth")) return;
+            await Browser.close().catch(() => {});
+            const query = url.split("?")[1] || "";
+            navigate(`/login${query ? `?${query}` : ""}`, { replace: true });
+        });
+        return () => {
+            listenerPromise.then((h) => h.remove()).catch(() => {});
+        };
+    }, [navigate]);
 
     useEffect(() => {
         if (hash) return;
@@ -109,12 +126,34 @@ function RouteTitleUpdater() {
     return null;
 }
 
+const getRoleHomePath = (role) => {
+    const r = String(role || "").toUpperCase();
+    if (r === "ADMIN") return "/admin/dashboard";
+    if (r === "ALUMNI") return "/alumni";
+    return "/student";
+};
+
+const RootRoute = () => {
+    const token = getToken();
+    const role = getRole() || getUser()?.role;
+
+    if (token && role) {
+        return <Navigate to={getRoleHomePath(role)} replace />;
+    }
+
+    if (Capacitor.isNativePlatform()) {
+        return <Navigate to="/login" replace />;
+    }
+
+    return <LandingPage />;
+};
+
 function AppRoute() {
     return (
         <>
         <RouteTitleUpdater />
         <Routes>
-            <Route path="/" element={<LandingPage />} />
+            <Route path="/" element={<RootRoute />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/feedback" element={<FeedbackForm />} /> 

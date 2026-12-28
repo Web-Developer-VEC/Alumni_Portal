@@ -8,13 +8,17 @@ export const googleLogin = async (
   res: Response,
 ): Promise<void> => {
   const clientUrl = getPrimaryClientUrl();
+  const redirectBase =
+    req.query.state === "android"
+      ? "org.vec.alumniconnect://auth"
+      : `${clientUrl}/login`;
 
   try {
     const googleUser = req.user as any;
 
     if (!googleUser) {
       res.redirect(
-        `${clientUrl}/login?error=${encodeURIComponent(
+        `${redirectBase}?error=${encodeURIComponent(
           "Google login failed. User information was not received.",
         )}`,
       );
@@ -25,7 +29,7 @@ export const googleLogin = async (
 
     if (!email) {
       res.redirect(
-        `${clientUrl}/login?error=${encodeURIComponent(
+        `${redirectBase}?error=${encodeURIComponent(
           "Unable to get your email address from Google.",
         )}`,
       );
@@ -37,7 +41,7 @@ export const googleLogin = async (
 
     if (!user) {
       res.redirect(
-        `${clientUrl}/login?error=${encodeURIComponent(
+        `${redirectBase}?error=${encodeURIComponent(
           "Your email is not registered in the Alumni Portal.",
         )}`,
       );
@@ -47,7 +51,7 @@ export const googleLogin = async (
     // Check account
     if (user.isActive === false) {
       res.redirect(
-        `${clientUrl}/login?error=${encodeURIComponent(
+        `${redirectBase}?error=${encodeURIComponent(
           "Your account has been disabled. Please contact the administrator.",
         )}`,
       );
@@ -63,7 +67,7 @@ export const googleLogin = async (
         .trim()
         .split(/\s+/)[0] || "";
       res.redirect(
-        `${clientUrl}/login?status=${encodeURIComponent(user.status)}&email=${encodeURIComponent(user.email || "")}&reason=${encodeURIComponent(user.rejectReason || "")}&ref=${encodeURIComponent(user._id.toString())}&name=${encodeURIComponent(firstName)}`,
+        `${redirectBase}?status=${encodeURIComponent(user.status)}&email=${encodeURIComponent(user.email || "")}&reason=${encodeURIComponent(user.rejectReason || "")}&ref=${encodeURIComponent(user._id.toString())}&name=${encodeURIComponent(firstName)}`,
       );
       return;
     }
@@ -110,7 +114,7 @@ export const googleLogin = async (
 
     // Successful login — redirect to /login?token=... so the frontend stores the JWT
     res.redirect(
-      `${clientUrl}/login?token=${encodeURIComponent(token)}&refreshToken=${encodeURIComponent(refreshToken)}`,
+      `${redirectBase}?token=${encodeURIComponent(token)}&refreshToken=${encodeURIComponent(refreshToken)}`,
     );
   } catch (error) {
     console.error("Error in googleLogin:", error);

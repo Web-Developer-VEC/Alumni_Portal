@@ -8,18 +8,25 @@ import { sendResubmissionOtp, verifyResubmissionOtp } from "../../controllers/au
 const router = Router();
 
 // Google OAuth
-router.get(
-  "/google",
+router.get("/google", (req, res, next) => {
+  const state = req.query.platform === "android" ? "android" : "web";
   passport.authenticate("google", {
     scope: ["profile", "email"],
-  })
-);
+    state,
+  })(req, res, next);
+});
 
 router.get(
   "/google/callback",
-  passport.authenticate("google", {
-    failureRedirect: `${getPrimaryClientUrl()}/login?error=${encodeURIComponent("Google authentication failed.")}`,
-  }),
+  (req, res, next) => {
+    const failureBase =
+      req.query.state === "android"
+        ? "org.vec.alumniconnect://auth"
+        : `${getPrimaryClientUrl()}/login`;
+    passport.authenticate("google", {
+      failureRedirect: `${failureBase}?error=${encodeURIComponent("Google authentication failed.")}`,
+    })(req, res, next);
+  },
   googleLogin
 );
 
