@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { io } from "socket.io-client";
 import { getRole, getToken, getUser } from "../../api/session";
+import { BACKEND_URL } from "../../utils/apiBase";
 
 const resolveNotificationRoute = (notif, role) => {
     const r = String(role || "").toUpperCase();
@@ -59,7 +60,7 @@ const BrowserNotificationListener = () => {
     useEffect(() => {
         if (!token) return;
 
-        const socket = io(import.meta.env.VITE_URL, {
+        const socket = io(BACKEND_URL, {
             auth: { token },
         });
 

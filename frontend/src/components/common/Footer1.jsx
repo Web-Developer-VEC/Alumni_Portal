@@ -17,6 +17,7 @@ import { io } from "socket.io-client";
 import { getToken } from "../../api/session";
 import { fetchNotifications } from "../../api/notifications";
 import { fetchConversations } from "../../api/messages";
+import { BACKEND_URL } from "../../utils/apiBase";
 
 const BottomNav = () => {
   const navigate = useNavigate();
@@ -110,7 +111,7 @@ const BottomNav = () => {
     const token = getToken();
     if (!token) return;
     const myId = user?.id || user?._id;
-    const socket = io("http://localhost:5000", {
+    const socket = io(BACKEND_URL, {
       auth: { token },
     });
 
