@@ -161,6 +161,17 @@ const isSingleEmojiOnly = (value) => {
     );
 };
 
+const mergeFetchedConversations = (prev, fetched) => {
+    const drafts = (prev || []).filter(
+        (c) =>
+            String(c.id).startsWith("draft_") &&
+            !fetched.some(
+                (fc) => String(fc.participant?.id) === String(c.participant?.id)
+            )
+    );
+    return [...drafts, ...fetched];
+};
+
 const DoubleForwardIcon = ({ size = 14 }) => (
     <svg
         width={size}
@@ -1068,10 +1079,11 @@ const Messages = () => {
             fetchConversations("all")
                 .then((res) => {
                     if (!isDisposed) {
-                        setConversations(
-                            (res.conversations || []).map((c) =>
-                                mapApiConversation(c, myId)
-                            )
+                        const mapped = (res.conversations || []).map((c) =>
+                            mapApiConversation(c, myId)
+                        );
+                        setConversations((prev) =>
+                            mergeFetchedConversations(prev, mapped)
                         );
                     }
                 })
@@ -1195,10 +1207,11 @@ const Messages = () => {
                 if (!exists) {
                     fetchConversations("all")
                         .then((res) => {
-                            setConversations(
-                                (res.conversations || []).map((c) =>
-                                    mapApiConversation(c, myId)
-                                )
+                            const mapped = (res.conversations || []).map((c) =>
+                                mapApiConversation(c, myId)
+                            );
+                            setConversations((prevConvs) =>
+                                mergeFetchedConversations(prevConvs, mapped)
                             );
                         })
                         .catch(() => {});
@@ -1337,10 +1350,11 @@ const Messages = () => {
             fetchConversations("all")
                 .then((res) => {
                     if (!active) return;
-                    setConversations(
-                        (res.conversations || []).map((c) =>
-                            mapApiConversation(c, myId)
-                        )
+                    const mapped = (res.conversations || []).map((c) =>
+                        mapApiConversation(c, myId)
+                    );
+                    setConversations((prev) =>
+                        mergeFetchedConversations(prev, mapped)
                     );
                 })
                 .catch(() => {});

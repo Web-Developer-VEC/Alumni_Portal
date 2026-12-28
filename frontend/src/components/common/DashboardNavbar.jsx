@@ -814,7 +814,6 @@ const Navbar = () => {
     const token = getToken();
     if (!token) return;
     const currentUser = getUser();
-    console.log("😊😊😊",import.meta.env.VITE_URL);
     
     const myId = currentUser?.id || currentUser?._id;
     const socket = io(BACKEND_URL, {
