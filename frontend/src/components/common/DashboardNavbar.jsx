@@ -46,6 +46,8 @@ import {
 
   UserCheck,
 
+  Download,
+
 } from "lucide-react";
 
 
@@ -63,6 +65,8 @@ import { fetchConversations } from "../../api/messages";
 
 import styles from "./DashboardNavbar.module.css";
 import { resolveMediaUrl } from "../../utils/mediaUrl";
+import { Capacitor } from "@capacitor/core";
+import { openApkDownload } from "../../utils/appDownload";
 
 
 
@@ -2202,6 +2206,22 @@ const Navbar = () => {
                 )}
 
 
+
+                {/* DOWNLOAD ANDROID APP (Web only) */}
+
+                {!Capacitor.isNativePlatform() && (
+                  <button
+                    type="button"
+                    className={styles.menuItem}
+                    onClick={() => {
+                      setProfileOpen(false);
+                      openApkDownload();
+                    }}
+                  >
+                    <Download size={17} />
+                    <span>Download Android App</span>
+                  </button>
+                )}
 
                 {/* LOGOUT */}
 

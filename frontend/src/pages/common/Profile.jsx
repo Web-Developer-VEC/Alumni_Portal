@@ -1,6 +1,7 @@
 import { confirmAction } from "../../components/common/PortalConfirm";
 import CustomSelect from "../../components/common/CustomSelect";
 import { ProfileSkeleton, FeedSkeleton } from "../../components/common/Skeleton";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -207,11 +208,13 @@ const mapBackendToProfile = (responseData, role, sessionUser, previous) => {
       mobile: pick(source.mobileNumber, source.mobile, old.personal.mobile),
       email: pick(source.email, sessionUser?.email, old.personal.email),
       department: pick(source.department, old.personal.department),
-      profileImage: pick(
-        source.profilePic,
-        source.profilePhoto,
-        source.user?.profilePic,
-        old.personal.profileImage
+      profileImage: resolveMediaUrl(
+        pick(
+          source.profilePic,
+          source.profilePhoto,
+          source.user?.profilePic,
+          old.personal.profileImage
+        )
       ),
     },
 

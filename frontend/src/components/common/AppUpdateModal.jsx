@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Download, X } from "lucide-react";
 import VecLogo from "../../assets/VEC_Logo.png";
+import { openOrDownloadUrl } from "../../utils/openExternal";
 import styles from "./AppUpdateModal.module.css";
 
 const GITHUB_RELEASE_API =
@@ -108,7 +109,7 @@ export default function AppUpdateModal() {
 
   const handleDownload = () => {
     if (!updateInfo?.downloadUrl) return;
-    window.open(updateInfo.downloadUrl, "_blank", "noopener,noreferrer");
+    openOrDownloadUrl(updateInfo.downloadUrl);
   };
 
   if (!updateInfo) return null;

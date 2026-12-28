@@ -13,6 +13,7 @@ PKG_JSON="$FRONTEND_DIR/package.json"
 
 REPO="${GITHUB_REPO:-Web-Developer-VEC/Alumni_Portal}"
 VITE_API_URL="${VITE_URL:-https://vecconnect.duckdns.org}"
+VITE_S3_URL="${VITE_S3_BASE_URL:-https://adminvec.s3.ap-south-1.amazonaws.com}"
 JAVA_HOME="${JAVA_HOME:-/home/priyan/.jdks/jdk-21}"
 ANDROID_HOME="${ANDROID_HOME:-/home/priyan/Android/Sdk}"
 export JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT="$ANDROID_HOME"
@@ -38,11 +39,14 @@ PATCH="${PATCH:-0}"
 
 echo "Current Android version: v${MAJOR}.${MINOR}.${PATCH} (versionCode ${CURRENT_CODE})"
 echo ""
-echo "Select version bump:"
-echo "  1) patch  -> v${MAJOR}.${MINOR}.$((PATCH + 1))"
-echo "  2) minor  -> v${MAJOR}.$((MINOR + 1)).0"
-echo "  3) major  -> v$((MAJOR + 1)).0.0"
-read -rp "Enter choice [1/2/3 or patch/minor/major]: " CHOICE
+CHOICE="${1:-}"
+if [ -z "$CHOICE" ]; then
+  echo "Select version bump:"
+  echo "  1) patch  -> v${MAJOR}.${MINOR}.$((PATCH + 1))"
+  echo "  2) minor  -> v${MAJOR}.$((MINOR + 1)).0"
+  echo "  3) major  -> v$((MAJOR + 1)).0.0"
+  read -rp "Enter choice [1/2/3 or patch/minor/major]: " CHOICE
+fi
 
 case "${CHOICE,,}" in
   1|patch)
@@ -83,7 +87,7 @@ fs.writeFileSync('$PKG_JSON', JSON.stringify(pkg, null, 2) + '\n');
 
 echo "==> Building frontend bundle (VITE_URL=${VITE_API_URL})..."
 cd "$FRONTEND_DIR"
-VITE_URL="$VITE_API_URL" npm run build
+VITE_URL="$VITE_API_URL" VITE_S3_BASE_URL="$VITE_S3_URL" npm run build
 
 echo "==> Syncing Capacitor Android..."
 npx cap sync android

@@ -30,6 +30,8 @@ import { io } from "socket.io-client";
 import api from "../../api/api";
 import { getUser, getRole, getToken, getRefreshToken, setSession } from "../../api/session";
 import { BACKEND_URL } from "../../utils/apiBase";
+import { Capacitor } from "@capacitor/core";
+import { openOrDownloadUrl } from "../../utils/openExternal";
 import {
     fetchConversations,
     fetchMessages,
@@ -2635,9 +2637,9 @@ const Messages = () => {
                                                                                         "#"
                                                                                     ) {
                                                                                         e.preventDefault();
-                                                                                        toast.info(
-                                                                                            `Preview file: ${doc.fileName}`
-                                                                                        );
+                                                                                    } else if (Capacitor.isNativePlatform()) {
+                                                                                        e.preventDefault();
+                                                                                        openOrDownloadUrl(doc.url);
                                                                                     }
                                                                                 }}
                                                                                 className={
@@ -3947,7 +3949,13 @@ const Messages = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className={styles.newMsgBtn}
-                            onClick={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                if (Capacitor.isNativePlatform()) {
+                                    e.preventDefault();
+                                    openOrDownloadUrl(lightboxUrl);
+                                }
+                            }}
                         >
                             <Download size={15} />
                             Download

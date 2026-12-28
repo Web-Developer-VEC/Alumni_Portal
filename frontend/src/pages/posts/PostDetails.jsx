@@ -17,6 +17,8 @@ import styles from "./post.module.css";
 
 import api from "../../api/api";
 import { resolveMediaUrl } from "../../utils/mediaUrl";
+import { Capacitor } from "@capacitor/core";
+import { openOrDownloadUrl } from "../../utils/openExternal";
 import { getUser, getRole, getToken } from "../../api/session";
 import { FeedSkeleton, SkeletonBox, SkeletonCircle } from "../../components/common/Skeleton";
 import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
@@ -1239,6 +1241,12 @@ function PdfLightbox({
         <a
           href={src}
           download
+          onClick={(e) => {
+            if (Capacitor.isNativePlatform()) {
+              e.preventDefault();
+              openOrDownloadUrl(src);
+            }
+          }}
           className={styles.pdfIconBtn}
           aria-label="Download"
         >
@@ -1255,9 +1263,9 @@ function PdfLightbox({
       <div className={styles.pdfLightboxBody}>
         <iframe
           src={
-            isPdfUrl(src)
+            !Capacitor.isNativePlatform() && isPdfUrl(src)
               ? `${src}#toolbar=1&navpanes=0`
-              : `https://docs.google.com/gview?url=${encodeURIComponent(src)}&embedded=true`
+              : `https://docs.google.com/gview?url=${encodeURIComponent(String(src || "").split("#")[0])}&embedded=true`
           }
           title={title}
           style={{
@@ -1278,9 +1286,10 @@ function PdfViewer({ src, title }) {
   const [expanded, setExpanded] = useState(false);
 
   const cleanSrc = String(src || "").split("#")[0];
-  const viewerSrc = isPdfUrl(cleanSrc)
-    ? `${cleanSrc}#toolbar=0&navpanes=0&scrollbar=0`
-    : `https://docs.google.com/gview?url=${encodeURIComponent(cleanSrc)}&embedded=true`;
+  const viewerSrc =
+    !Capacitor.isNativePlatform() && isPdfUrl(cleanSrc)
+      ? `${cleanSrc}#toolbar=0&navpanes=0&scrollbar=0`
+      : `https://docs.google.com/gview?url=${encodeURIComponent(cleanSrc)}&embedded=true`;
 
   return (
     <div className={styles.pdfWrap}>
@@ -1300,6 +1309,12 @@ function PdfViewer({ src, title }) {
         <a
           href={src}
           download
+          onClick={(e) => {
+            if (Capacitor.isNativePlatform()) {
+              e.preventDefault();
+              openOrDownloadUrl(src);
+            }
+          }}
           className={styles.pdfIconBtn}
           aria-label="Download Document"
         >

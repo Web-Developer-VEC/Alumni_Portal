@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { getRole, getToken, getUser } from "../../api/session";
 import { BACKEND_URL } from "../../utils/apiBase";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 import {
     fetchNotifications,
     markNotificationReadApi,
@@ -213,7 +214,7 @@ const mapApiNotification = (n) => {
         typeLabel: n.typeLabel || "Update",
         senderName:
             sender.displayName || sender.name || sender.email || "Alumni Portal",
-        senderAvatar: sender.profilePic || "",
+        senderAvatar: resolveMediaUrl(sender.profilePic || ""),
         description: n.description || "",
         preview: n.preview || "",
         context: n.context || "",

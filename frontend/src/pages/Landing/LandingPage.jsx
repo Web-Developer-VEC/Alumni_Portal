@@ -31,6 +31,7 @@ import socialInstagram from "../../assets/social-instagram.png";
 import socialX from "../../assets/social-x.png";
 import socialFacebook from "../../assets/social-facebook.jpg";
 import googlePlayIcon from "../../assets/google-play.png";
+import { openApkDownload } from "../../utils/appDownload";
 import { getLandingData, getCachedLandingData } from "../../api/landing";
 import { SkeletonBox } from "../../components/common/Skeleton";
 import { getToken, getRole, getUser } from "../../api/session";
@@ -1987,11 +1988,11 @@ function LandingPage() {
             </p>
 
             <div className={s("app-buttons")}>
-              <button type="button">
+              <button type="button" onClick={openApkDownload}>
                 <span>
                   <img
                     src={googlePlayIcon}
-                    alt="Google Play"
+                    alt="Android APK"
                     style={{
                       width: "24px",
                       height: "24px",
@@ -2001,8 +2002,8 @@ function LandingPage() {
                   />
                 </span>
                 <div>
-                  <small>COMING SOON ON</small>
-                  <strong>Google Play</strong>
+                  <small>DOWNLOAD FOR</small>
+                  <strong>Android APK</strong>
                 </div>
               </button>
             </div>

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
@@ -7,29 +7,27 @@ import { getToken, getRole, getUser } from "../api/session";
 
 import LandingPage from "../pages/Landing/LandingPage";
 import Login from "../pages/auth/Login";
-import Register from "../pages/auth/Register"
-import AlumniJobFeed from "../pages/posts/PostDetails";
-import UploadPost from "../pages/posts/uploadpost";
-import FeedbackForm from "../pages/feedback/FeedbackForm";
-import Profile from "../pages/common/Profile"
-
-import AlumniApproval from "../pages/admin/AlumniApproval";
-import PostApproval from "../pages/admin/PostApproval";
-import AdminDashboard from "../pages/admin/AdminDashboard";
+import Register from "../pages/auth/Register";
 
 import AdminLayout from "../layouts/AdminLayout";
 import AlumniLayout from "../layouts/AlumniLayout";
 import StudentLayout from "../layouts/StudentLayout";
-
-import Members from "../pages/common/Members"
-import Gallery from "../pages/common/Gallery"
-import Notifications from "../pages/common/Notifications"
-import Messages from "../pages/common/Messages"
-import Events from "../pages/events/event";
-import EventDetails from "../pages/events/eventdetails";
-
 import NotFound from "../components/common/NotFound";
-import Mentorship from "../pages/alumni/Mentorship";
+
+const AlumniJobFeed = lazy(() => import("../pages/posts/PostDetails"));
+const UploadPost = lazy(() => import("../pages/posts/uploadpost"));
+const FeedbackForm = lazy(() => import("../pages/feedback/FeedbackForm"));
+const Profile = lazy(() => import("../pages/common/Profile"));
+const AlumniApproval = lazy(() => import("../pages/admin/AlumniApproval"));
+const PostApproval = lazy(() => import("../pages/admin/PostApproval"));
+const AdminDashboard = lazy(() => import("../pages/admin/AdminDashboard"));
+const Members = lazy(() => import("../pages/common/Members"));
+const Gallery = lazy(() => import("../pages/common/Gallery"));
+const Notifications = lazy(() => import("../pages/common/Notifications"));
+const Messages = lazy(() => import("../pages/common/Messages"));
+const Events = lazy(() => import("../pages/events/event"));
+const EventDetails = lazy(() => import("../pages/events/eventdetails"));
+const Mentorship = lazy(() => import("../pages/alumni/Mentorship"));
 
 // import FeedbackForm from "../pages/feedback/FeedbackForm"; 
 const ProtectedRoute = ({ allowedRole, children }) => {
@@ -88,6 +86,21 @@ function RouteTitleUpdater() {
             listenerPromise.then((h) => h.remove()).catch(() => {});
         };
     }, [navigate]);
+
+    useEffect(() => {
+        if (!Capacitor.isNativePlatform()) return;
+        const backHandle = CapApp.addListener("backButton", ({ canGoBack }) => {
+            const rootPaths = ["/student", "/alumni", "/admin/dashboard", "/admin", "/login", "/"];
+            if (canGoBack && !rootPaths.includes(pathname)) {
+                navigate(-1);
+            } else {
+                CapApp.minimizeApp().catch(() => {});
+            }
+        });
+        return () => {
+            backHandle.then((h) => h.remove()).catch(() => {});
+        };
+    }, [navigate, pathname]);
 
     useEffect(() => {
         if (hash) return;
@@ -152,6 +165,21 @@ function AppRoute() {
     return (
         <>
         <RouteTitleUpdater />
+        <Suspense
+            fallback={
+                <div
+                    style={{
+                        minHeight: "50vh",
+                        display: "grid",
+                        placeItems: "center",
+                        color: "#7d6f6b",
+                        fontSize: "14px",
+                    }}
+                >
+                    Loading...
+                </div>
+            }
+        >
         <Routes>
             <Route path="/" element={<RootRoute />} />
             <Route path="/login" element={<Login />} />
@@ -224,6 +252,7 @@ function AppRoute() {
             
             <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
         </>
     );
 }
