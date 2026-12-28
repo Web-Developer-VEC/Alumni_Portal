@@ -773,6 +773,12 @@ const Messages = () => {
     const [convSearch, setConvSearch] = useState("");
 
     const [activeConvId, setActiveConvId] = useState(null);
+    const activeConvIdRef = useRef(null);
+    const [socketConnected, setSocketConnected] = useState(false);
+
+    useEffect(() => {
+        activeConvIdRef.current = activeConvId;
+    }, [activeConvId]);
     useEffect(() => {
         const isOpen = Boolean(activeConvId);
         if (isOpen && typeof window !== "undefined" && window.innerWidth <= 900) {
@@ -1055,7 +1061,43 @@ const Messages = () => {
             reconnectionDelay: 1000,
         });
 
+        socket.on("connect", () => {
+            if (isDisposed) return;
+            setSocketConnected(true);
+            fetchConversations("all")
+                .then((res) => {
+                    if (!isDisposed) {
+                        setConversations(
+                            (res.conversations || []).map((c) =>
+                                mapApiConversation(c, myId)
+                            )
+                        );
+                    }
+                })
+                .catch(() => {});
+            const currentConv = activeConvIdRef.current;
+            if (currentConv && !String(currentConv).startsWith("draft_")) {
+                fetchMessages(currentConv, { page: 1, limit: 50 })
+                    .then((res) => {
+                        if (!isDisposed) {
+                            setMessagesByConv((prev) => ({
+                                ...prev,
+                                [currentConv]: (res.messages || []).map((m) =>
+                                    mapApiMessage(m, myId)
+                                ),
+                            }));
+                        }
+                    })
+                    .catch(() => {});
+            }
+        });
+
+        socket.on("disconnect", () => {
+            if (!isDisposed) setSocketConnected(false);
+        });
+
         socket.on("connect_error", async (err) => {
+            if (!isDisposed) setSocketConnected(false);
             const msg = String(err?.message || "").toLowerCase();
             if (isDisposed || isRefreshingSocketToken) return;
             if (msg.includes("token") || msg.includes("authentication")) {
@@ -1233,9 +1275,49 @@ const Messages = () => {
 
         return () => {
             isDisposed = true;
+            setSocketConnected(false);
             socket.disconnect();
         };
     }, [myId, currentRole]);
+
+    useEffect(() => {
+        if (currentRole !== "STUDENT" && currentRole !== "ALUMNI") return;
+        if (socketConnected) return;
+
+        let active = true;
+        const syncNow = () => {
+            if (!active || document.visibilityState === "hidden") return;
+            fetchConversations("all")
+                .then((res) => {
+                    if (!active) return;
+                    setConversations(
+                        (res.conversations || []).map((c) =>
+                            mapApiConversation(c, myId)
+                        )
+                    );
+                })
+                .catch(() => {});
+            if (activeConvId && !String(activeConvId).startsWith("draft_")) {
+                fetchMessages(activeConvId, { page: 1, limit: 50 })
+                    .then((res) => {
+                        if (!active) return;
+                        setMessagesByConv((prev) => ({
+                            ...prev,
+                            [activeConvId]: (res.messages || []).map((m) =>
+                                mapApiMessage(m, myId)
+                            ),
+                        }));
+                    })
+                    .catch(() => {});
+            }
+        };
+
+        const timer = setInterval(syncNow, 3000);
+        return () => {
+            active = false;
+            clearInterval(timer);
+        };
+    }, [socketConnected, activeConvId, myId, currentRole]);
 
     const openConversation = (conv) => {
         setActiveConvId(conv.id);
