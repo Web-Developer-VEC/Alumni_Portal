@@ -3,6 +3,7 @@ import { Server as SocketIOServer } from "socket.io";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import User from "../models/User.js";
+import { getAllowedOrigins } from "./cors.js";
 
 interface SocketJwtPayload {
   id: string;
@@ -15,7 +16,7 @@ let ioInstance: SocketIOServer | null = null;
 export const initSocket = (httpServer: HttpServer): SocketIOServer => {
   ioInstance = new SocketIOServer(httpServer, {
     cors: {
-      origin: ["http://localhost:5173", "http://localhost:3000"],
+      origin: getAllowedOrigins(),
       credentials: true,
     },
   });

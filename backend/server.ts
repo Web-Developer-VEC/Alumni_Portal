@@ -3,6 +3,7 @@ import { createServer } from "http";
 import express, { type Request, type Response } from "express";
 import cors from "cors";
 import connectDB from "./config/db.js";
+import { getAllowedOrigins } from "./config/cors.js";
 import { initSocket } from "./config/socket.js";
 
 import passport from "./config/passport.js";
@@ -16,7 +17,7 @@ const app = express();
 
 app.use(
   cors({
-    origin: ["http://localhost:5173", "http://localhost:3000"],
+    origin: getAllowedOrigins(),
     credentials: true,
   })
 );
