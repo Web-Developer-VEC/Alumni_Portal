@@ -1,5 +1,6 @@
 ﻿import { Router } from "express";
 import passport from "../../config/passport.js";
+import { getPrimaryClientUrl } from "../../config/cors.js";
 import { sendOTP, register, setPassword, login, refreshAccessToken, logoutUser } from "../../controllers/auth/auth.controller.js";
 import { googleLogin } from "../../controllers/auth/passport.controller.js";
 import { sendResubmissionOtp, verifyResubmissionOtp } from "../../controllers/auth/resubmission.controller.js";
@@ -17,7 +18,7 @@ router.get(
 router.get(
   "/google/callback",
   passport.authenticate("google", {
-    failureRedirect: `${process.env.CLIENT_URL || "http://localhost:5173"}/login?error=${encodeURIComponent("Google authentication failed.")}`,
+    failureRedirect: `${getPrimaryClientUrl()}/login?error=${encodeURIComponent("Google authentication failed.")}`,
   }),
   googleLogin
 );

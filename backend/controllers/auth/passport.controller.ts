@@ -1,13 +1,13 @@
 ﻿import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import User from "../../models/User.js";
+import { getPrimaryClientUrl } from "../../config/cors.js";
 
 export const googleLogin = async (
   req: Request,
   res: Response,
 ): Promise<void> => {
-  const clientUrl =
-    process.env.CLIENT_URL || "http://localhost:5173";
+  const clientUrl = getPrimaryClientUrl();
 
   try {
     const googleUser = req.user as any;

@@ -13,3 +13,11 @@ export const getAllowedOrigins = (): string[] => {
 
   return parsed.length > 0 ? parsed : DEFAULT_ORIGINS;
 };
+
+/**
+ * Returns the primary frontend origin (first entry in CLIENT_URL / FRONTEND_URL)
+ * so redirect URLs stay valid even when multiple CORS origins are configured.
+ */
+export const getPrimaryClientUrl = (): string => {
+  return getAllowedOrigins()[0] ?? "http://localhost:5173";
+};
