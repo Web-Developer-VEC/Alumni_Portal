@@ -737,12 +737,7 @@ function useToast() {
     );
   };
 
-  const Toast = () => (
-    <div className={cx(styles.toast, toast.show && styles.toastVisible)}>
-      <Icon name="check_circle" className={styles.toastIcon} />
-      <span className={styles.toastText}>{toast.message}</span>
-    </div>
-  );
+  const Toast = () => null;
 
   return { showToast, Toast };
 }

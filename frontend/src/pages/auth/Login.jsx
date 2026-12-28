@@ -378,7 +378,7 @@ function Login() {
             const message =
                 error.response?.data?.message ||
                 error.response?.data?.detail ||
-                "Invalid username or password.";
+                "Invalid password or email.";
 
             setLoginError(message);
         }

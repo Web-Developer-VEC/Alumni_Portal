@@ -721,7 +721,7 @@ const mapApiConversation = (conv, myId) => {
             designation: other.designation || "",
             industry: other.industry || "",
             workLocation: other.workLocation || "",
-            online: false,
+            online: Boolean(other.online),
         },
         initiatorId,
         recipientId,
@@ -1094,6 +1094,52 @@ const Messages = () => {
 
         socket.on("disconnect", () => {
             if (!isDisposed) setSocketConnected(false);
+        });
+
+        socket.on("presence:sync", ({ onlineUserIds }) => {
+            if (isDisposed || !Array.isArray(onlineUserIds)) return;
+            const onlineSet = new Set(onlineUserIds.map(String));
+            setConversations((prev) =>
+                prev.map((c) => ({
+                    ...c,
+                    participant: {
+                        ...c.participant,
+                        online: onlineSet.has(String(c.participant?.id)),
+                    },
+                }))
+            );
+            setEligibleUsers((prev) =>
+                prev.map((u) => ({
+                    ...u,
+                    online: onlineSet.has(String(u._id || u.id)),
+                }))
+            );
+        });
+
+        socket.on("presence:update", ({ userId, online }) => {
+            if (isDisposed || !userId) return;
+            const targetId = String(userId);
+            const isNowOnline = Boolean(online);
+            setConversations((prev) =>
+                prev.map((c) =>
+                    String(c.participant?.id) === targetId
+                        ? {
+                              ...c,
+                              participant: {
+                                  ...c.participant,
+                                  online: isNowOnline,
+                              },
+                          }
+                        : c
+                )
+            );
+            setEligibleUsers((prev) =>
+                prev.map((u) =>
+                    String(u._id || u.id) === targetId
+                        ? { ...u, online: isNowOnline }
+                        : u
+                )
+            );
         });
 
         socket.on("connect_error", async (err) => {

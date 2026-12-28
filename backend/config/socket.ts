@@ -12,6 +12,15 @@ interface SocketJwtPayload {
 }
 
 let ioInstance: SocketIOServer | null = null;
+const onlineUserSockets = new Map<string, Set<string>>();
+
+export const isUserOnline = (userId: string): boolean => {
+  const sockets = onlineUserSockets.get(String(userId));
+  return Boolean(sockets && sockets.size > 0);
+};
+
+export const getOnlineUserIds = (): string[] =>
+  Array.from(onlineUserSockets.keys());
 
 export const initSocket = (httpServer: HttpServer): SocketIOServer => {
   ioInstance = new SocketIOServer(httpServer, {
@@ -54,7 +63,30 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
     const userId = socket.data.userId as string | undefined;
     if (userId) {
       socket.join(`user:${userId}`);
+      let userSockets = onlineUserSockets.get(userId);
+      const wasOffline = !userSockets || userSockets.size === 0;
+      if (!userSockets) {
+        userSockets = new Set<string>();
+        onlineUserSockets.set(userId, userSockets);
+      }
+      userSockets.add(socket.id);
+
+      socket.emit("presence:sync", { onlineUserIds: getOnlineUserIds() });
+      if (wasOffline) {
+        ioInstance?.emit("presence:update", { userId, online: true });
+      }
     }
+
+    socket.on("disconnect", () => {
+      if (!userId) return;
+      const userSockets = onlineUserSockets.get(userId);
+      if (!userSockets) return;
+      userSockets.delete(socket.id);
+      if (userSockets.size === 0) {
+        onlineUserSockets.delete(userId);
+        ioInstance?.emit("presence:update", { userId, online: false });
+      }
+    });
   });
 
   return ioInstance;

@@ -232,7 +232,7 @@ export const login = async (
     if (!user) {
       res.status(401).json({
         success: false,
-        message: "Invalid username/email or password.",
+        message: "Email or username not found.",
       });
       return;
     }
@@ -279,7 +279,7 @@ export const login = async (
     if (!passwordMatch) {
       res.status(401).json({
         success: false,
-        message: "Invalid username/email or password.",
+        message: "Invalid password.",
       });
       return;
     }

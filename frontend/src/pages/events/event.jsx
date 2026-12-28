@@ -2431,18 +2431,6 @@ function Events() {
         onConfirm={handleDeleteConfirm}
         deleting={deleting}
       />
-
-      {/* ---------- TOAST FEEDBACK ---------- */}
-      {toast && (
-        <div className={`ev-toast ev-toast--${toast.type}`} role="status">
-          {toast.type === "success" ? (
-            <CheckCircle2 size={16} />
-          ) : (
-            <AlertCircle size={16} />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
     </main>
   );
 }

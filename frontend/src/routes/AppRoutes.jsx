@@ -70,7 +70,14 @@ const ROUTE_TITLES = {
 };
 
 function RouteTitleUpdater() {
-    const { pathname } = useLocation();
+    const { pathname, hash } = useLocation();
+
+    useEffect(() => {
+        if (hash) return;
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+    }, [pathname, hash]);
 
     useEffect(() => {
         if (ROUTE_TITLES[pathname]) {

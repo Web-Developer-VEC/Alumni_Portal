@@ -5,7 +5,7 @@ import alumniprofile from "../../models/alumniprofile.js";
 import Conversation from "../../models/Conversation.js";
 import Message, { type IMessageAttachment } from "../../models/Message.js";
 import { uploadFileToS3 } from "../../service/s3Upload.js";
-import { getIO } from "../../config/socket.js";
+import { getIO, isUserOnline } from "../../config/socket.js";
 import { notifyUser } from "../../utils/createNotification.js";
 
 const MAX_PENDING_MESSAGES = 3;
@@ -525,7 +525,11 @@ export const getConversations = async (
         ).map((p) => {
           const emailKey = String(p?.email || "").toLowerCase().trim();
           const extra = profileMap.get(emailKey) || {};
-          return { ...p, ...extra };
+          return {
+            ...p,
+            ...extra,
+            online: isUserOnline(String(p?._id || p?.id || "")),
+          };
         });
         return {
           ...obj,
@@ -714,6 +718,7 @@ export const getEligibleUsers = async (
     const enrichedUsers = users.map((u) => ({
       ...u,
       ...(profileMap.get((u.email || "").toLowerCase().trim()) || {}),
+      online: isUserOnline(String(u._id)),
     }));
 
     res.status(200).json({ success: true, users: enrichedUsers });
