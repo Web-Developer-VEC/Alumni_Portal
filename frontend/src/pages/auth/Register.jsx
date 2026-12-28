@@ -4,8 +4,9 @@ import styles from "./Register.module.css";
 import { useLocation } from "react-router-dom";
 import ThemeDropdown from "../../components/common/ThemeDropDown.jsx";
 import VecLogo from "../../assets/VEC_Logo.png";
+import { BACKEND_URL } from "../../utils/apiBase";
 
-const API_BASE_URL = import.meta.env.VITE_URL;
+const API_BASE_URL = BACKEND_URL;
 const steps = ["Email & OTP", "Password", "Details"];
 const STORAGE_KEY = "alumniRegistration";
 

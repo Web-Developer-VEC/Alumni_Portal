@@ -1,4 +1,5 @@
 import api from "./api";
+import { BACKEND_URL } from "../utils/apiBase";
 
 
 // ===============================
@@ -20,5 +21,5 @@ export const loginUser = async ({ username, password }) => {
 // ===============================
 
 export const googleSignup = () => {
-    window.location.href = import.meta.env.VITE_URL+"/api/auth/google";
+    window.location.href = BACKEND_URL + "/api/auth/google";
 };

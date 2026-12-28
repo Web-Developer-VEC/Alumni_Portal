@@ -1,11 +1,11 @@
+import { BACKEND_URL } from "./apiBase";
+
 const S3_BASE = (
   import.meta.env.VITE_S3_BASE_URL ||
   "https://adminvec.s3.ap-south-1.amazonaws.com"
 ).replace(/\/+$/, "");
 
-const API_BASE = (import.meta.env.VITE_URL || "")
-  .replace(/\/api\/?$/, "")
-  .replace(/\/+$/, "");
+const API_BASE = BACKEND_URL.replace(/\/api\/?$/, "").replace(/\/+$/, "");
 
 /**
  * Resolves a stored media path (e.g. "/gallery/abc.png") against VITE_S3_BASE_URL,

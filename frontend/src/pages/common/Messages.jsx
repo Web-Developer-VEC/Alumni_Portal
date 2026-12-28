@@ -29,6 +29,7 @@ import { toast } from "react-toastify";
 import { io } from "socket.io-client";
 import api from "../../api/api";
 import { getUser, getRole, getToken, getRefreshToken, setSession } from "../../api/session";
+import { BACKEND_URL } from "../../utils/apiBase";
 import {
     fetchConversations,
     fetchMessages,
@@ -1054,7 +1055,7 @@ const Messages = () => {
         let isDisposed = false;
         let isRefreshingSocketToken = false;
 
-        const socket = io(import.meta.env.VITE_URL, {
+        const socket = io(BACKEND_URL, {
             auth: (cb) => cb({ token: getToken() }),
             reconnection: true,
             reconnectionAttempts: Infinity,

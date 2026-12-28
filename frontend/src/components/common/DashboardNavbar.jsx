@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { BACKEND_URL } from "../../utils/apiBase";
 
 import { useNavigate, useLocation } from "react-router-dom";
 
@@ -816,7 +817,7 @@ const Navbar = () => {
     console.log("😊😊😊",import.meta.env.VITE_URL);
     
     const myId = currentUser?.id || currentUser?._id;
-    const socket = io(import.meta.env.VITE_URL, {
+    const socket = io(BACKEND_URL, {
       auth: { token },
     });
 

@@ -18,6 +18,7 @@ import {
     Clock,
 } from "lucide-react";
 import { getRole, getToken, getUser } from "../../api/session";
+import { BACKEND_URL } from "../../utils/apiBase";
 import {
     fetchNotifications,
     markNotificationReadApi,
@@ -334,7 +335,7 @@ const Notifications = () => {
     useEffect(() => {
         const token = getToken();
         if (!token) return;
-        const socket = io(import.meta.env.VITE_URL, {
+        const socket = io(BACKEND_URL, {
             auth: { token },
         });
 
