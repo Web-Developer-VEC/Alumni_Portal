@@ -841,6 +841,12 @@ textarea.fieldInput {
   }
 }
 
+@media (max-width: 900px) {
+  .mainContent {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* =========================================================
    MOBILE
 ========================================================= */

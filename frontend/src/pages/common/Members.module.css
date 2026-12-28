@@ -1001,7 +1001,7 @@
 
     inset: 0;
 
-    z-index: 1000;
+    z-index: 10050;
 
     display: flex;
     align-items: center;
@@ -1579,7 +1579,7 @@
 
 @media (max-width: 900px) {
     .members-page {
-        padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+        padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
     }
 }
 

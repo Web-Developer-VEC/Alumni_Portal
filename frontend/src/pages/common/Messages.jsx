@@ -28,7 +28,7 @@ import {
 import { toast } from "react-toastify";
 import { io } from "socket.io-client";
 import api from "../../api/api";
-import { getUser, getRole, getToken } from "../../api/session";
+import { getUser, getRole, getToken, getRefreshToken, setSession } from "../../api/session";
 import {
     fetchConversations,
     fetchMessages,
@@ -577,6 +577,14 @@ const formatFileSize = (bytes = 0) => {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+const extractUrls = (text = "") => {
+    const matches = String(text).match(/(?:https?:\/\/|www\.)[^\s<>"']+/gi) || [];
+    return matches.map((raw) => {
+        const cleaned = raw.replace(/[.,;!?)]+$/, "");
+        return /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    });
+};
+
 const extractUrl = (text = "") => {
     const match = String(text).match(/https?:\/\/[^\s<>"']+/i);
     return match ? match[0].replace(/[.,;!?)]+$/, "") : null;
@@ -1037,34 +1045,64 @@ const Messages = () => {
         if (currentRole !== "STUDENT" && currentRole !== "ALUMNI") return;
         const token = getToken();
         if (!token) return;
+        let isDisposed = false;
+        let isRefreshingSocketToken = false;
+
         const socket = io(import.meta.env.VITE_URL, {
-            auth: { token },
+            auth: (cb) => cb({ token: getToken() }),
+            reconnection: true,
+            reconnectionAttempts: Infinity,
+            reconnectionDelay: 1000,
+        });
+
+        socket.on("connect_error", async (err) => {
+            const msg = String(err?.message || "").toLowerCase();
+            if (isDisposed || isRefreshingSocketToken) return;
+            if (msg.includes("token") || msg.includes("authentication")) {
+                const refreshToken = getRefreshToken();
+                if (!refreshToken) return;
+                isRefreshingSocketToken = true;
+                try {
+                    const res = await api.post("/auth/refresh", { refreshToken });
+                    const newToken = res?.data?.token;
+                    const newRefresh = res?.data?.refreshToken;
+                    if (newToken && !isDisposed) {
+                        setSession({ token: newToken, refreshToken: newRefresh });
+                        socket.connect();
+                    }
+                } catch {
+                    // ignore refresh failure
+                } finally {
+                    isRefreshingSocketToken = false;
+                }
+            }
         });
 
         socket.on("message:new", ({ conversationId, conversationStatus, message }) => {
             if (!conversationId || !message) return;
+            const convIdStr = String(conversationId);
             const mapped = mapApiMessage(message, myId);
             setMessagesByConv((prev) => {
-                const existing = prev[conversationId] || [];
-                if (existing.some((m) => m.id === mapped.id)) return prev;
+                const existing = prev[convIdStr] || [];
+                if (existing.some((m) => String(m.id) === String(mapped.id))) return prev;
                 // Replace matching optimistic temp message in-place so socket + HTTP response never duplicate
-                if (mapped.senderId === myId) {
+                if (String(mapped.senderId) === String(myId)) {
                     const tempIdx = existing.findIndex(
                         (m) =>
                             String(m.id).startsWith("temp_") &&
-                            m.senderId === myId &&
+                            String(m.senderId) === String(myId) &&
                             String(m.content || "") === String(mapped.content || "")
                     );
                     if (tempIdx !== -1) {
                         const replaced = [...existing];
                         replaced[tempIdx] = mapped;
-                        return { ...prev, [conversationId]: replaced };
+                        return { ...prev, [convIdStr]: replaced };
                     }
                 }
-                return { ...prev, [conversationId]: [...existing, mapped] };
+                return { ...prev, [convIdStr]: [...existing, mapped] };
             });
             setConversations((prev) => {
-                const exists = prev.some((c) => c.id === conversationId);
+                const exists = prev.some((c) => String(c.id) === convIdStr);
                 if (!exists) {
                     fetchConversations("all")
                         .then((res) => {
@@ -1078,7 +1116,7 @@ const Messages = () => {
                     return prev;
                 }
                 return prev.map((c) =>
-                    c.id === conversationId
+                    String(c.id) === convIdStr
                         ? {
                               ...c,
                               lastMessageText: mapped.content || "Attachment",
@@ -1194,9 +1232,10 @@ const Messages = () => {
         });
 
         return () => {
+            isDisposed = true;
             socket.disconnect();
         };
-    }, [myId]);
+    }, [myId, currentRole]);
 
     const openConversation = (conv) => {
         setActiveConvId(conv.id);
@@ -1781,13 +1820,31 @@ const Messages = () => {
                 .filter((a) => a.kind === "file"),
         [messagesByConv, activeConvId]
     );
-    const sharedLinks = useMemo(
-        () =>
-            (messagesByConv[activeConvId] || [])
-                .filter((m) => m.linkPreview?.url)
-                .map((m) => m.linkPreview),
-        [messagesByConv, activeConvId]
-    );
+    const sharedLinks = useMemo(() => {
+        const list = [];
+        const seen = new Set();
+        (messagesByConv[activeConvId] || []).forEach((m) => {
+            if (m.deletedAt) return;
+            if (m.linkPreview?.url && !seen.has(m.linkPreview.url)) {
+                seen.add(m.linkPreview.url);
+                list.push(m.linkPreview);
+            }
+            extractUrls(m.content || "").forEach((url) => {
+                if (seen.has(url)) return;
+                seen.add(url);
+                let domain = url;
+                try {
+                    domain = new URL(url).hostname.replace(/^www\./i, "");
+                } catch {}
+                list.push({
+                    url,
+                    title: url,
+                    domain,
+                });
+            });
+        });
+        return list;
+    }, [messagesByConv, activeConvId]);
 
     const activeRecipient = activeConv?.participant;
     const isInitialMode = activeConv?.messagingStatus === "initial";
@@ -3033,7 +3090,7 @@ const Messages = () => {
                                                 }
                                             >
                                                 <ImageIcon size={16} />
-                                                Images (JPG, PNG, WEBP)
+                                                Images
                                             </button>
                                             <button
                                                 type="button"
@@ -3042,7 +3099,7 @@ const Messages = () => {
                                                 }
                                             >
                                                 <FileText size={16} />
-                                                Documents (PDF, DOC, PPT...)
+                                                Documents
                                             </button>
                                             <button
                                                 type="button"
