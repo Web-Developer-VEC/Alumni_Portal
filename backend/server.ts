@@ -1,7 +1,10 @@
 ﻿import "dotenv/config";
+import { createServer } from "http";
 import express, { type Request, type Response } from "express";
 import cors from "cors";
 import connectDB from "./config/db.js";
+import { getAllowedOrigins } from "./config/cors.js";
+import { initSocket } from "./config/socket.js";
 
 import passport from "./config/passport.js";
 import session from "express-session";
@@ -14,11 +17,30 @@ const app = express();
 
 app.use(
   cors({
-    origin: ["http://localhost:5173", "http://localhost:3000"],
+    origin: getAllowedOrigins(),
     credentials: true,
   })
 );
 app.use(express.json());
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Simple API HIT LOGGER
+app.use((req, res, next) => {
+  const startTime = Date.now();
+  res.on("finish", () => {
+    const ms = Date.now() - startTime;
+    console.log(
+      `API Hit: ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`
+    );
+  });
+  next();
+});
+
+// API ROUTES BELOW
+// app.use("/api/profile", profileRoutes);
+// app.use("/api/auth", authRoutes);
 
 app.use(
   session({
@@ -47,7 +69,9 @@ app.get("/", (req: Request, res: Response) => {
 });
 
 const PORT = process.env.PORT || 5000;
+const httpServer = createServer(app);
+initSocket(httpServer);
 
-app.listen(PORT, () => {
+httpServer.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

@@ -81,6 +81,22 @@ const eventSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    registrations: {
+      type: [
+        {
+          user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+          name: { type: String, required: true, trim: true },
+          email: { type: String, required: true, trim: true },
+          role: { type: String, default: "STUDENT" },
+          department: { type: String, default: "" },
+          batch: { type: String, default: "" },
+          registeredAt: { type: Date, default: Date.now },
+          attended: { type: Boolean, default: false },
+          checkedInAt: { type: Date, default: null },
+        },
+      ],
+      default: [],
+    },
   },
   {
     timestamps: true,

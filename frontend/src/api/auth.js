@@ -1,4 +1,7 @@
 import api from "./api";
+import { Capacitor } from "@capacitor/core";
+import { Browser } from "@capacitor/browser";
+import { BACKEND_URL } from "../utils/apiBase";
 
 
 // ===============================
@@ -19,6 +22,10 @@ export const loginUser = async ({ username, password }) => {
 // GOOGLE LOGIN
 // ===============================
 
-export const googleSignup = () => {
-    window.location.href = "http://localhost:5000/api/auth/google";
+export const googleSignup = async () => {
+    if (Capacitor.isNativePlatform()) {
+        await Browser.open({ url: `${BACKEND_URL}/api/auth/google?platform=android` });
+        return;
+    }
+    window.location.href = BACKEND_URL + "/api/auth/google";
 };

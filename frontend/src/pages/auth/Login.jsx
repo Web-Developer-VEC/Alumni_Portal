@@ -5,6 +5,7 @@ import {
     googleSignup,
 } from "../../api/auth";
 import { setSession } from "../../api/session";
+import { getLandingData, getCachedLandingData } from "../../api/landing";
 import {
     User,
     Lock,
@@ -23,100 +24,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 
 import styles from "./Login.module.css";
-
-
-const alumni = [
-    {
-        id: 1,
-        name: "SAMUEL STEPHEN DEVA PAUL L",
-        role: "Product Designer",
-        company: "Adobe",
-        batch: "2019",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Sam.webp",
-    },
-    {
-        id: 2,
-        name: "SIDDHARTH MAGESH",
-        role: "Software Engineer",
-        company: "Google",
-        batch: "2020",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Sid.webp",
-    },
-    {
-        id: 3,
-        name: "PRANESH KUMAR V",
-        role: "Data Scientist",
-        company: "Microsoft",
-        batch: "2018",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Pranesh.webp",
-    },
-    {
-        id: 4,
-        name: "LEROY JESLYN",
-        role: "Product Manager",
-        company: "Amazon",
-        batch: "2017",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Leroy.webp",
-    },
-    {
-        id: 5,
-        name: "SRI HARI M",
-        role: "UX Researcher",
-        company: "Deloitte",
-        batch: "2021",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Srihari.webp",
-    },
-    {
-        id: 6,
-        name: "RAGESHWARAN HR",
-        role: "Cloud Engineer",
-        company: "AWS",
-        batch: "2018",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Rageshwaran.webp",
-    },
-    {
-        id: 7,
-        name: "MOHAMED YASIR A",
-        role: "Software Developer",
-        company: "Infosys",
-        batch: "2020",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Yasir.webp",
-    },
-    {
-        id: 8,
-        name: "VASANTHA RAJA S",
-        role: "Tech Lead",
-        company: "Zoho",
-        batch: "2016",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Vasanth.webp",
-    },
-    {
-        id: 9,
-        name: "GOKULRAMANAN V",
-        role: "AI Engineer",
-        company: "NVIDIA",
-        batch: "2022",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Gokul.webp",
-    },
-    {
-        id: 10,
-        name: "WAATSON J",
-        role: "Backend Engineer",
-        company: "Flipkart",
-        batch: "2019",
-        image:
-            "https://adminvec.s3.ap-south-1.amazonaws.com/static/images/web_team/pilot_batch/Watson.webp",
-    },
-];
+import { SkeletonBox, SkeletonCircle } from "../../components/common/Skeleton";
 
 
 function Login() {
@@ -134,13 +42,52 @@ function Login() {
     const [activeIndex, setActiveIndex] = useState(2);
 
     const [isHovered, setIsHovered] = useState(false);
+    const cachedLanding = React.useMemo(() => getCachedLandingData(), []);
+    const cachedAlumni = React.useMemo(
+        () => (Array.isArray(cachedLanding?.showcaseAlumni) ? cachedLanding.showcaseAlumni.slice(0, 8) : []),
+        [cachedLanding]
+    );
+    const [alumniList, setAlumniList] = useState(cachedAlumni);
+    const [landingStats, setLandingStats] = useState(cachedLanding?.stats || null);
+    const [alumniLoading, setAlumniLoading] = useState(cachedAlumni.length === 0);
+
+    useEffect(() => {
+        let mounted = true;
+        getLandingData()
+            .then((data) => {
+                if (!mounted) return;
+                const payload = data?.data || data;
+                if (payload?.stats) {
+                    setLandingStats(payload.stats);
+                }
+                const list =
+                    Array.isArray(payload?.showcaseAlumni) && payload.showcaseAlumni.length > 0
+                        ? payload.showcaseAlumni.slice(0, 8)
+                        : [];
+                if (list.length > 0) {
+                    setAlumniList(list);
+                    setActiveIndex((idx) => idx % list.length);
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (mounted) setAlumniLoading(false);
+            });
+        return () => {
+            mounted = false;
+        };
+    }, []);
 
 
     /*
      * Move carousel forward.
      */
     const nextSlide = () => {
-        setActiveIndex((current) => (current + 1) % alumni.length);
+        if (alumniList.length === 0) return;
+        setActiveIndex((current) => {
+            const safe = Number.isFinite(current) ? current : 0;
+            return (safe + 1) % alumniList.length;
+        });
     };
 
 
@@ -148,28 +95,52 @@ function Login() {
      * Move carousel backward.
      */
     const previousSlide = () => {
-        setActiveIndex(
-            (current) => (current - 1 + alumni.length) % alumni.length
-        );
+        if (alumniList.length === 0) return;
+        setActiveIndex((current) => {
+            const safe = Number.isFinite(current) ? current : 0;
+            return (safe - 1 + alumniList.length) % alumniList.length;
+        });
     };
 
 
     /*
-     * Automatically move every 5.5 seconds.
+     * Automatically move every 3 seconds when visible and not hovered.
      */
     useEffect(() => {
-        if (isHovered) return;
+        if (isHovered || alumniList.length === 0) return;
 
         const timer = setInterval(() => {
-            nextSlide();
+            if (typeof document !== "undefined" && document.hidden) return;
+            setActiveIndex((current) => {
+                const safe = Number.isFinite(current) ? current : 0;
+                return (safe + 1) % alumniList.length;
+            });
         }, 3000);
 
         return () => clearInterval(timer);
-    }, [isHovered]);
+    }, [isHovered, alumniList.length]);
 
     useEffect(() => {
         const error = searchParams.get("error");
+        const statusParam = searchParams.get("status");
         const token = searchParams.get("token");
+        const refreshToken = searchParams.get("refreshToken");
+
+        if (statusParam === "PENDING" || statusParam === "REJECTED") {
+            navigate("/register", {
+                replace: true,
+                state: {
+                    registrationStatus: {
+                        status: statusParam === "REJECTED" ? "rejected" : "pending",
+                        email: searchParams.get("email") || "",
+                        reason: searchParams.get("reason") || "",
+                        referenceId: searchParams.get("ref") || "—",
+                        firstName: searchParams.get("name") || "",
+                    },
+                },
+            });
+            return;
+        }
 
         // Google login failed
         if (error) {
@@ -185,8 +156,9 @@ function Login() {
         // Google login successful
         if (token) {
             try {
-                // Decode JWT payload
-                const payload = JSON.parse(atob(token.split(".")[1]));
+                // Decode JWT payload (base64url -> base64)
+                const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+                const payload = JSON.parse(atob(base64));
 
                 const role = (payload.role || "").toUpperCase();
 
@@ -199,6 +171,7 @@ function Login() {
                 // Store Google login session
                 setSession({
                     token,
+                    refreshToken,
                     role,
                     user: {
                         id: payload.id,
@@ -212,6 +185,7 @@ function Login() {
                 // Remove token from URL
                 const params = new URLSearchParams(searchParams);
                 params.delete("token");
+                params.delete("refreshToken");
 
                 setSearchParams(params, { replace: true });
 
@@ -275,12 +249,12 @@ function Login() {
     const getRelativePosition = (index) => {
         let difference = index - activeIndex;
 
-        if (difference > alumni.length / 2) {
-            difference -= alumni.length;
+        if (difference > alumniList.length / 2) {
+            difference -= alumniList.length;
         }
 
-        if (difference < -alumni.length / 2) {
-            difference += alumni.length;
+        if (difference < -alumniList.length / 2) {
+            difference += alumniList.length;
         }
 
         return difference;
@@ -290,7 +264,7 @@ function Login() {
     /*
      * Only render the cards that should actually be visible.
      */
-    const visibleCards = alumni.filter((_, index) => {
+    const visibleCards = alumniList.filter((_, index) => {
         const position = getRelativePosition(index);
 
         return position >= -2 && position <= 2;
@@ -344,6 +318,7 @@ function Login() {
             // Store login session
             setSession({
                 token,
+                refreshToken: data.refreshToken,
                 role,
                 user,
             });
@@ -375,8 +350,23 @@ function Login() {
                 "Login failed:",
                 error.response?.data || error
             );
-            // User is not registered
+            // User is pending / rejected or not registered
             if (error.response?.status === 403) {
+                const errData = error.response?.data || {};
+                if (errData.status === "PENDING" || errData.status === "REJECTED") {
+                    navigate("/register", {
+                        state: {
+                            registrationStatus: {
+                                status: errData.status === "REJECTED" ? "rejected" : "pending",
+                                email: errData.email || username,
+                                reason: errData.reason || "",
+                                referenceId: errData.referenceId || "—",
+                                firstName: errData.firstName || "",
+                            },
+                        },
+                    });
+                    return;
+                }
                 navigate("/register", {
                     state: {
                         username: username,
@@ -388,7 +378,7 @@ function Login() {
             const message =
                 error.response?.data?.message ||
                 error.response?.data?.detail ||
-                "Invalid username or password.";
+                "Invalid password or email.";
 
             setLoginError(message);
         }
@@ -490,9 +480,26 @@ function Login() {
 
 
                         <div className={styles["alumni-carousel"]}>
-
-                            {visibleCards.map((person) => {
-                                const position = getRelativePosition(person.id - 1);
+                            {alumniList.length === 0 && alumniLoading ? (
+                                <div
+                                    className={`${styles["alumni-card"]} ${styles["card-active"]}`}
+                                    style={{
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: 12,
+                                        padding: 16,
+                                        background: "#fff",
+                                    }}
+                                >
+                                    <SkeletonCircle size={74} />
+                                    <SkeletonBox width="70%" height={14} />
+                                    <SkeletonBox width="52%" height={11} />
+                                </div>
+                            ) : (
+                                visibleCards.map((person) => {
+                                const position = getRelativePosition(alumniList.indexOf(person));
                                 let cardClass = styles["alumni-card"];
 
                                 if (position === -2) {
@@ -514,7 +521,8 @@ function Login() {
                                         key={person.id}
                                         className={cardClass}
                                         onClick={() => {
-                                            setActiveIndex(person.id - 1);
+                                            const idx = alumniList.indexOf(person);
+                                            if (idx >= 0) setActiveIndex(idx);
                                         }}
                                     >
 
@@ -549,7 +557,8 @@ function Login() {
 
                                     </article>
                                 );
-                            })}
+                            })
+                            )}
 
                         </div>
 
@@ -570,7 +579,7 @@ function Login() {
 
                     <div className={styles["carousel-indicators"]}>
 
-                        {alumni.map((person, index) => (
+                        {alumniList.map((person, index) => (
                             <button
                                 type="button"
                                 key={person.id}
@@ -595,10 +604,16 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <Users size={25} />
+                            <span className={styles["stat-icon-box"]} aria-hidden="true">
+                                <Users size={19} />
+                            </span>
 
                             <div>
-                                <strong>250+</strong>
+                                <strong>
+                                    {landingStats
+                                        ? `${landingStats.alumniCount ?? 0}${landingStats.alumniSuffix || "+"}`
+                                        : "—"}
+                                </strong>
                                 <span>Alumni Network</span>
                             </div>
 
@@ -608,10 +623,16 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <BriefcaseBusiness size={25} />
+                            <span className={styles["stat-icon-box"]} aria-hidden="true">
+                                <BriefcaseBusiness size={19} />
+                            </span>
 
                             <div>
-                                <strong>50+</strong>
+                                <strong>
+                                    {landingStats?.companiesCount != null
+                                        ? `${landingStats.companiesCount}+`
+                                        : "—"}
+                                </strong>
                                 <span>Leading Companies</span>
                             </div>
 
@@ -623,11 +644,17 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <BarChart3 size={25} />
+                            <span className={styles["stat-icon-box"]} aria-hidden="true">
+                                <BarChart3 size={19} />
+                            </span>
 
                             <div>
-                                <strong>∞</strong>
-                                <span>Success Stories</span>
+                                <strong>
+                                    {landingStats?.opportunitiesCount != null
+                                        ? `${landingStats.opportunitiesCount}+`
+                                        : "—"}
+                                </strong>
+                                <span>Active Opportunities</span>
                             </div>
 
                         </div>
@@ -826,6 +853,19 @@ function Login() {
 
                                 <span>LOGIN</span>
                             </button>
+
+                            <div
+                                className={styles["signup-reference"]}
+                                style={{ marginTop: "14px", marginBottom: 0 }}
+                            >
+                                <span>New user?</span>
+                                <button
+                                    type="button"
+                                    onClick={() => navigate("/register")}
+                                >
+                                    Sign up
+                                </button>
+                            </div>
 
                         </form>
                         {/* FOOTER */}

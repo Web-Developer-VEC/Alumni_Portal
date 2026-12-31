@@ -18,7 +18,7 @@ router.post("/", upload.single("file"), async (req: Request, res: Response): Pro
     const { originalname, buffer, mimetype } = req.file;
 
     // Generate a unique filename using timestamp
-    const uniqueFileName = `${Date.now()}-${originalname}`;
+    const uniqueFileName = `uploads/${Date.now()}-${originalname}`;
 
     const fileUrl = await uploadFileToS3(buffer, uniqueFileName, mimetype);
 

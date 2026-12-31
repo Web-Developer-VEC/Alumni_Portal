@@ -14,6 +14,13 @@ export const commentSchema = new Schema<IComment>(
   { timestamps: true }
 );
 
+export interface IPostReport {
+  user?: Types.ObjectId;
+  reason: string;
+  note?: string;
+  createdAt?: Date;
+}
+
 export interface IPost extends Document {
   title: string;
   content: string;
@@ -44,8 +51,15 @@ export interface IPost extends Document {
   applyLabel?: string;
 
   views: number;
+  viewedBy: Types.ObjectId[];
   likes: number;
+  likedBy: Types.ObjectId[];
+  shares: number;
+  sharedBy: Types.ObjectId[];
   comments: IComment[];
+  isAnnouncement?: boolean;
+  reports?: IPostReport[];
+  reportCount?: number;
 }
 
 export const postSchema = new Schema<IPost>(
@@ -83,8 +97,25 @@ export const postSchema = new Schema<IPost>(
     applyLabel: { type: String },
 
     views: { type: Number, default: 0 },
+    viewedBy: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
     likes: { type: Number, default: 0 },
+    likedBy: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+    shares: { type: Number, default: 0 },
+    sharedBy: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
     comments: { type: [commentSchema], default: [] },
+    isAnnouncement: { type: Boolean, default: false },
+    reports: {
+      type: [
+        {
+          user: { type: Schema.Types.ObjectId, ref: "User" },
+          reason: { type: String, required: true },
+          note: { type: String, default: "" },
+          createdAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
+    reportCount: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

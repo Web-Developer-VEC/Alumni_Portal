@@ -1,7 +1,12 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import ThemeDropDown from "../../components/common/ThemeDropDown";
+import { MembersGridSkeleton } from "../../components/common/Skeleton";
+import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 import { getAlumniMembers } from "../../api/alumni";
+import { fetchConversations, fetchEligibleUsers } from "../../api/messages";
+import { getUser, getRole } from "../../api/session";
 import {
     Search,
     MapPin,
@@ -15,16 +20,52 @@ import {
     Mail,
     Phone,
     CalendarDays,
+    UserRound,
 } from "lucide-react";
 
 import styles from "./Members.module.css";
 
+const PROFILES_PER_PAGE = 10;
+
 function Members() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const location = useLocation();
+    const currentUser = getUser();
+    const currentRole = String(
+        getRole() ||
+            currentUser?.role ||
+            currentUser?.userRole ||
+            currentUser?.user_role ||
+            ""
+    )
+        .trim()
+        .toUpperCase();
+    const myUserId = String(currentUser?.id || currentUser?._id || "");
+    const myEmail = String(currentUser?.email || "").toLowerCase().trim();
+    const canAccessMessaging =
+        currentRole === "STUDENT" || currentRole === "ALUMNI";
+    const basePath =
+        currentRole === "ADMIN"
+            ? "/admin"
+            : currentRole === "ALUMNI"
+            ? "/alumni"
+            : location.pathname.startsWith("/admin")
+            ? "/admin"
+            : location.pathname.startsWith("/alumni")
+            ? "/alumni"
+            : "/student";
     const [alumniList, setAlumniList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [imageErrors, setImageErrors] = useState({});
-    const [search, setSearch] = useState("");
+    const [search, setSearch] = useState(() => searchParams.get("search") || "");
+
+    useEffect(() => {
+        const q = searchParams.get("search");
+        if (q !== null) {
+            setSearch(q);
+        }
+    }, [searchParams]);
     const [activeFilter, setActiveFilter] = useState("All");
 
     const [selectedAlumni, setSelectedAlumni] = useState(null);
@@ -39,13 +80,78 @@ function Members() {
     const [selectedIndustry, setSelectedIndustry] = useState("All");
     const [selectedRole, setSelectedRole] = useState("All");
     const [selectedSkill, setSelectedSkill] = useState("All");
+    const [page, setPage] = useState(1);
+    const [fetchedPage, setFetchedPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const chatLookupRef = useRef(null);
+
+    const buildChatLookup = useCallback(async () => {
+        if (!canAccessMessaging) {
+            return { convByEmail: new Map(), userIdByEmail: new Map() };
+        }
+        if (chatLookupRef.current) {
+            return chatLookupRef.current;
+        }
+        try {
+            const [convRes, usersRes] = await Promise.all([
+                fetchConversations("all").catch(() => ({ conversations: [] })),
+                fetchEligibleUsers().catch(() => ({ users: [] })),
+            ]);
+            const convByEmail = new Map();
+            const userIdByEmail = new Map();
+
+            (convRes?.conversations || []).forEach((conv) => {
+                const convId = conv?._id || conv?.id;
+                if (!convId || conv?.status === "REJECTED") return;
+                const other =
+                    (conv.participants || []).find(
+                        (p) => String(p?._id || p?.id || "") !== myUserId
+                    ) || conv.participants?.[0];
+                const otherRole = String(other?.role || "").toUpperCase();
+                if (
+                    otherRole !== "ALUMNI" &&
+                    otherRole !== "STUDENT"
+                ) {
+                    return;
+                }
+                const emailKey = String(other?.email || "")
+                    .toLowerCase()
+                    .trim();
+                if (emailKey && !convByEmail.has(emailKey)) {
+                    convByEmail.set(emailKey, String(convId));
+                }
+            });
+
+            (usersRes?.users || []).forEach((u) => {
+                const uid = u?._id || u?.id;
+                const uRole = String(u?.role || "").toUpperCase();
+                if (!uid || (uRole !== "ALUMNI" && uRole !== "STUDENT")) return;
+                const emailKey = String(u?.email || "").toLowerCase().trim();
+                if (emailKey && !userIdByEmail.has(emailKey)) {
+                    userIdByEmail.set(emailKey, String(uid));
+                }
+            });
+
+            const lookup = { convByEmail, userIdByEmail };
+            chatLookupRef.current = lookup;
+            return lookup;
+        } catch {
+            return { convByEmail: new Map(), userIdByEmail: new Map() };
+        }
+    }, [canAccessMessaging, myUserId]);
+
+    useEffect(() => {
+        if (!canAccessMessaging) return;
+        buildChatLookup();
+    }, [canAccessMessaging, buildChatLookup]);
 
     useEffect(() => {
         let isMounted = true;
         const fetchMembers = async () => {
             try {
                 setLoading(true);
-                const res = await getAlumniMembers();
+                const res = await getAlumniMembers({ page: 1, limit: PROFILES_PER_PAGE });
                 if (isMounted) {
                     const list = Array.isArray(res?.data)
                         ? res.data
@@ -53,6 +159,9 @@ function Members() {
                         ? res
                         : [];
                     setAlumniList(list || []);
+                    setPage(1);
+                    setFetchedPage(1);
+                    setHasMore(Boolean(res?.hasMore));
                 }
             } catch (err) {
                 console.error("Failed to fetch alumni members:", err);
@@ -71,6 +180,56 @@ function Members() {
             isMounted = false;
         };
     }, []);
+
+    useEffect(() => {
+        setPage(1);
+    }, [
+        search,
+        activeFilter,
+        selectedLocation,
+        selectedCompany,
+        selectedDepartment,
+        selectedProgramme,
+        selectedBatch,
+        selectedWorkExperience,
+        selectedIndustry,
+        selectedRole,
+        selectedSkill,
+    ]);
+
+    useEffect(() => {
+        if (!alumniList.length) return;
+        const targetEmail = (
+            searchParams.get("email") ||
+            location.state?.openProfile?.email ||
+            ""
+        )
+            .toLowerCase()
+            .trim();
+        const targetName = (
+            searchParams.get("name") ||
+            location.state?.openProfile?.name ||
+            ""
+        )
+            .toLowerCase()
+            .trim();
+
+        if (!targetEmail && !targetName) return;
+
+        const match = alumniList.find((al) => {
+            const alEmail = (al.email || "").toLowerCase().trim();
+            const alName = (al.fullName || al.name || "").toLowerCase().trim();
+            if (targetEmail && alEmail === targetEmail) return true;
+            if (targetName && alName === targetName) return true;
+            return false;
+        });
+
+        if (match) {
+            setSelectedAlumni(match);
+        } else if (location.state?.openProfile) {
+            setSelectedAlumni(location.state.openProfile);
+        }
+    }, [alumniList, searchParams, location.state]);
 
     const locationOptions = useMemo(() => {
         const locations = new Set();
@@ -208,6 +367,67 @@ function Members() {
         selectedSkill,
     ]);
 
+    const visibleCount = page * PROFILES_PER_PAGE;
+    const paginatedAlumni = useMemo(
+        () => filteredAlumni.slice(0, visibleCount),
+        [filteredAlumni, visibleCount]
+    );
+    const loadMoreRef = useRef(null);
+
+    const loadMoreAlumni = useCallback(async () => {
+        if (loading || loadingMore) return;
+        if (visibleCount < filteredAlumni.length) {
+            setPage((p) => p + 1);
+            return;
+        }
+        if (!hasMore) return;
+
+        const nextBackendPage = fetchedPage + 1;
+        try {
+            setLoadingMore(true);
+            const res = await getAlumniMembers({
+                page: nextBackendPage,
+                limit: PROFILES_PER_PAGE,
+            });
+            const list = Array.isArray(res?.data)
+                ? res.data
+                : Array.isArray(res)
+                ? res
+                : [];
+            setAlumniList((prev) => {
+                const seen = new Set(prev.map((a) => a.id || a._id));
+                const fresh = list.filter((a) => !seen.has(a.id || a._id));
+                return [...prev, ...fresh];
+            });
+            setFetchedPage(nextBackendPage);
+            setHasMore(Boolean(res?.hasMore));
+            if (list.length > 0) {
+                setPage((p) => p + 1);
+            }
+        } catch (err) {
+            console.error("Failed to load more alumni:", err);
+        } finally {
+            setLoadingMore(false);
+        }
+    }, [loading, loadingMore, visibleCount, filteredAlumni.length, hasMore, fetchedPage]);
+
+    useEffect(() => {
+        const el = loadMoreRef.current;
+        if (!el || loading) return;
+        const canLoad = visibleCount < filteredAlumni.length || hasMore;
+        if (!canLoad) return;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries[0]?.isIntersecting) {
+                    loadMoreAlumni();
+                }
+            },
+            { rootMargin: "240px" }
+        );
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [loading, visibleCount, filteredAlumni.length, hasMore, loadMoreAlumni]);
+
     const clearFilters = () => {
         setSearch("");
         setSelectedLocation("All");
@@ -222,9 +442,37 @@ function Members() {
         setActiveFilter("All");
     };
 
-    const handleProfileRedirect = (event, alumni) => {
+    const handleMessageRedirect = async (event, alumni) => {
         event.stopPropagation();
-        setSelectedAlumni(alumni);
+        if (!canAccessMessaging) return;
+
+        const alumniEmail = String(alumni?.email || "").toLowerCase().trim();
+        if (myEmail && alumniEmail && alumniEmail === myEmail) return;
+
+        const { convByEmail, userIdByEmail } = await buildChatLookup();
+        const existingConvId = alumniEmail
+            ? convByEmail.get(alumniEmail)
+            : null;
+
+        if (existingConvId) {
+            navigate(
+                `${basePath}/messages?conversationId=${encodeURIComponent(existingConvId)}`
+            );
+            return;
+        }
+
+        const targetUserId =
+            (alumniEmail ? userIdByEmail.get(alumniEmail) : null) ||
+            alumni?.userId;
+
+        if (targetUserId && String(targetUserId) !== myUserId) {
+            navigate(
+                `${basePath}/messages?userId=${encodeURIComponent(targetUserId)}`
+            );
+            return;
+        }
+
+        navigate(`${basePath}/messages`);
     };
 
     return (
@@ -280,24 +528,6 @@ function Members() {
 
                     <button
                         type="button"
-                        className={styles["search-button"]}
-                    >
-                        <Search size={18} />
-                        Search
-                    </button>
-                </div>
-
-                {/* =========================
-                    EXTRA FILTERS
-                ========================= */}
-
-                <div className={styles["filter-bottom"]}>
-                    <div className={styles["show-filters"]}>
-                        <span>Show</span>
-                    </div>
-
-                    <button
-                        type="button"
                         className={
                             styles["more-filter-button"]
                         }
@@ -308,7 +538,7 @@ function Members() {
                         }
                     >
                         <SlidersHorizontal size={16} />
-                        Filters
+                        Filter
                     </button>
                 </div>
 
@@ -394,11 +624,8 @@ function Members() {
 
             <div className={styles["members-grid"]}>
                 {loading ? (
-                    <div className={styles["loading-state"]}>
-                        <div className={styles["loading-spinner"]} />
-                        <p style={{ color: "#777", fontSize: "15px", margin: 0 }}>
-                            Loading alumni directory...
-                        </p>
+                    <div style={{ gridColumn: "1 / -1", width: "100%" }}>
+                        <MembersGridSkeleton count={6} />
                     </div>
                 ) : filteredAlumni.length === 0 ? (
                     <div className={styles["empty-members"]}>
@@ -412,9 +639,15 @@ function Members() {
                         </button>
                     </div>
                 ) : (
-                    filteredAlumni.map((alumni) => {
+                    paginatedAlumni.map((alumni) => {
                         const alumId = alumni.id || alumni._id || alumni.registerNumber;
-                        const hasPhoto = alumni.profilePhoto && !imageErrors[alumId];
+                        const hasPhoto = resolveMediaUrl(alumni.profilePhoto) && !imageErrors[alumId];
+                        const alumniEmail = String(alumni.email || "")
+                            .toLowerCase()
+                            .trim();
+                        const isOwnProfile = Boolean(
+                            myEmail && alumniEmail && alumniEmail === myEmail
+                        );
 
                         return (
                             <article
@@ -427,7 +660,7 @@ function Members() {
                                     <div className={styles["member-image-wrapper"]}>
                                         {hasPhoto ? (
                                             <img
-                                                src={alumni.profilePhoto}
+                                                src={resolveMediaUrl(alumni.profilePhoto)}
                                                 alt={alumni.name}
                                                 className={styles["member-image"]}
                                                 onError={() =>
@@ -472,33 +705,35 @@ function Members() {
                                         </div>
                                     </div>
 
-                                    {/* MESSAGE / PROFILE BUTTON */}
-                                    <button
-                                        type="button"
-                                        className={styles["profile-plus-button"]}
-                                        onClick={(event) =>
-                                            handleProfileRedirect(event, alumni)
-                                        }
-                                        aria-label={`View ${alumni.name}'s profile`}
-                                        title="View Profile Details"
-                                    >
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            width="22"
-                                            height="22"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="2"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
+                                    {/* MESSAGE BUTTON (Student & Alumni only) */}
+                                    {canAccessMessaging && !isOwnProfile && (
+                                        <button
+                                            type="button"
+                                            className={styles["profile-plus-button"]}
+                                            onClick={(event) =>
+                                                handleMessageRedirect(event, alumni)
+                                            }
+                                            aria-label={`Message ${alumni.name}`}
+                                            title={`Message ${alumni.name}`}
                                         >
-                                            <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />
-                                            <path d="M8 12h.01" />
-                                            <path d="M12 12h.01" />
-                                            <path d="M16 12h.01" />
-                                        </svg>
-                                    </button>
+                                            <svg
+                                                xmlns="http://www.w3.org/2000/svg"
+                                                width="22"
+                                                height="22"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="2"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            >
+                                                <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />
+                                                <path d="M8 12h.01" />
+                                                <path d="M12 12h.01" />
+                                                <path d="M16 12h.01" />
+                                            </svg>
+                                        </button>
+                                    )}
                                 </div>
 
                                 <div className={styles["member-profession"]}>
@@ -530,6 +765,14 @@ function Members() {
                 )}
             </div>
 
+            {!loading && filteredAlumni.length > 0 && (visibleCount < filteredAlumni.length || hasMore || loadingMore) && (
+                <InfiniteScrollLoader
+                    ref={loadMoreRef}
+                    loading={loadingMore}
+                    label="Loading more members..."
+                />
+            )}
+
             {/* =========================
                 MEMBER DETAILS MODAL
             ========================= */}
@@ -555,7 +798,7 @@ function Members() {
                             {selectedAlumni.profilePhoto &&
                             !imageErrors[`modal-${selectedAlumni.id || selectedAlumni._id}`] ? (
                                 <img
-                                    src={selectedAlumni.profilePhoto}
+                                    src={resolveMediaUrl(selectedAlumni.profilePhoto)}
                                     alt={selectedAlumni.name}
                                     className={styles["modal-profile-image"]}
                                     onError={() =>
@@ -655,16 +898,6 @@ function Members() {
                                     </div>
                                 </div>
                             )}
-
-                            {selectedAlumni.phone && (
-                                <div className={styles["modal-detail"]}>
-                                    <Phone size={18} />
-                                    <div>
-                                        <span>Phone</span>
-                                        <strong>{selectedAlumni.phone}</strong>
-                                    </div>
-                                </div>
-                            )}
                         </div>
 
                         {selectedAlumni.skills?.length > 0 && (
@@ -678,29 +911,46 @@ function Members() {
                             </div>
                         )}
 
-                        {selectedAlumni.linkedIn && (
-                            <a
-                                href={selectedAlumni.linkedIn}
-                                target="_blank"
-                                rel="noreferrer"
-                                className={styles["linkedin-button"]}
+                        <div className={styles["modal-actions"]}>
+                            <button
+                                type="button"
+                                className={styles["view-profile-button"]}
+                                onClick={() => {
+                                    const memberId = selectedAlumni.id || selectedAlumni._id;
+                                    setSelectedAlumni(null);
+                                    navigate(`${basePath}/profile/${memberId}`, {
+                                        state: { member: selectedAlumni },
+                                    });
+                                }}
                             >
-                                <span className={styles["linkedin-icon"]}>
-                                    <svg
-                                        width="18"
-                                        height="18"
-                                        viewBox="0 0 24 24"
-                                        aria-hidden="true"
-                                    >
-                                        <path
-                                            fill="#0A66C2"
-                                            d="M20.45 20.45h-3.56v-5.58c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.45-2.13 2.94v5.68H9.35V8.99h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.46v6.29zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.56V8.99h3.56v11.46zM22.22 0H1.78C.8 0 0 .77 0 1.72v20.56C0 23.23.8 24 1.78 24h20.44C23.2 24 24 .77 24 1.72v20.56C24 23.23 23.2 24 22.22 24z"
-                                        />
-                                    </svg>
-                                </span>
-                                View LinkedIn Profile
-                            </a>
-                        )}
+                                <UserRound size={17} />
+                                View Profile
+                            </button>
+
+                            {selectedAlumni.linkedIn && (
+                                <a
+                                    href={selectedAlumni.linkedIn}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={styles["linkedin-button"]}
+                                >
+                                    <span className={styles["linkedin-icon"]}>
+                                        <svg
+                                            width="18"
+                                            height="18"
+                                            viewBox="0 0 24 24"
+                                            aria-hidden="true"
+                                        >
+                                            <path
+                                                fill="#0A66C2"
+                                                d="M20.45 20.45h-3.56v-5.58c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.13 1.45-2.13 2.94v5.68H9.35V8.99h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.46v6.29zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.56V8.99h3.56v11.46zM22.22 0H1.78C.8 0 0 .77 0 1.72v20.56C0 23.23.8 24 1.78 24h20.44C23.2 24 24 .77 24 1.72v20.56C24 23.23 23.2 24 22.22 24z"
+                                            />
+                                        </svg>
+                                    </span>
+                                    View LinkedIn Profile
+                                </a>
+                            )}
+                        </div>
                     </div>
                 </div>
             )}

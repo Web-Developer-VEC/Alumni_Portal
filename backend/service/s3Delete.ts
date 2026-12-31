@@ -11,11 +11,13 @@ export const deleteFileFromS3 = async (
     throw new Error("AWS_BUCKET_NAME is not defined in environment variables");
   }
 
-  const url = new URL(fileUrl);
+  const pathname = /^https?:\/\//i.test(fileUrl)
+    ? new URL(fileUrl).pathname
+    : fileUrl;
 
   // Remove leading "/"
   const key = decodeURIComponent(
-    url.pathname.substring(1)
+    pathname.replace(/^\/+/, "")
   );
 
   await s3Client.send(

@@ -1,11 +1,28 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { useNavigate, useLocation } from "react-router-dom";
+import {
+  Briefcase,
+  GraduationCap,
+  Mail,
+  Phone,
+  MapPin,
+  Building2,
+  Megaphone,
+} from "lucide-react";
 // import * as pdfjsLib from "pdfjs-dist";
 // import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import heroBg from "../../assets/jobpostheroimg.jpg"
 import styles from "./post.module.css";
 
 import api from "../../api/api";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
+import { Capacitor } from "@capacitor/core";
+import { openOrDownloadUrl } from "../../utils/openExternal";
+import { getUser, getRole, getToken } from "../../api/session";
+import { FeedSkeleton, SkeletonBox, SkeletonCircle } from "../../components/common/Skeleton";
+import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
+import { fetchConversations, sendMessageApi } from "../../api/messages";
 
 // pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -20,18 +37,10 @@ function FontStyles() {
 /* -------------------------------------------------------------------------- */
 /*  API layer: GET /api/posts/  →  job objects used by the UI                 */
 /* -------------------------------------------------------------------------- */
-const FILE_BASE = (api.defaults.baseURL || "").replace(/\/api\/?$/, "");
-
-// Normalises stored paths: Windows backslashes (multer on Windows), leading
-// slashes, spaces, and prefixes relative paths with the API host.
-const absUrl = (u) => {
-  if (!u) return null;
-  const clean = String(u).replace(/\\/g, "/");
-  if (/^https?:\/\//i.test(clean)) return clean;
-  return encodeURI(`${FILE_BASE}/${clean.replace(/^\/+/, "")}`);
-};
+const absUrl = (u) => resolveMediaUrl(u) || null;
 
 const isPdfUrl = (u) => /\.pdf(\?.*)?$/i.test(u || "");
+const isDocUrl = (u) => /\.(pdf|docx?|pptx?|xlsx?|txt)(\?.*)?$/i.test(u || "");
 
 const formatDate = (d) => {
   if (!d) return null;
@@ -61,11 +70,14 @@ const mapAuthor = (author) => {
   const a = author && typeof author === "object" ? author : {};
   return {
     id: a._id || (typeof author === "string" ? author : undefined),
+    email: a.email || "",
     name: a.name || a.fullName || a.username || "Alumni",
     batch:
       a.batch ||
       (a.graduationYear ? `Batch '${String(a.graduationYear).slice(-2)}` : ""),
     designation: a.designation || a.role || "Alumni",
+    company: a.company || "",
+    role: a.role || "",
     avatar: absUrl(a.avatar || a.profilePic || a.profileImage),
     verified: a.verified ?? true,
   };
@@ -73,13 +85,20 @@ const mapAuthor = (author) => {
 
 function mapPostToJob(p) {
   const files = (p.fileUrls || []).map(absUrl).filter(Boolean);
-  const pdf = files.find(isPdfUrl);
-  const images = files.filter((f) => !isPdfUrl(f)); // all images, not just the first
-  const role = p.role || p.title;
-  const company = p.company || p.title;
+  const pdf = files.find(isDocUrl);
+  const images = files.filter((f) => !isDocUrl(f)); // all images, not just the first
+  const isAnnouncement =
+    String(p.author?.role || "").toUpperCase() === "ADMIN" ||
+    String(p.type || "").toLowerCase().includes("announcement") ||
+    (Array.isArray(p.skills) &&
+      p.skills.some((s) => /official announcement/i.test(String(s))));
+  const role = isAnnouncement ? null : p.role || p.title;
+  const company = isAnnouncement ? null : p.company || p.title;
 
   return {
     id: p._id,
+    isAnnouncement,
+    title: p.title || "",
     alumni: mapAuthor(p.author),
     postedAgo: timeAgo(p.createdAt),
     createdTs: p.createdAt ? new Date(p.createdAt).getTime() : 0,
@@ -112,11 +131,16 @@ function mapPostToJob(p) {
     applyLabel: p.applyLabel,
     views: p.views || 0,
     likes: p.likes || 0,
+    liked: Boolean(p.isLiked),
+    saved: Boolean(p.isSaved),
+    recommendationScore: p.recommendationScore || 0,
+    recommendationReason: p.recommendationReason || "",
     comments: (p.comments || []).map((c) => {
       const u = c.user && typeof c.user === "object" ? c.user : {};
       return {
         id: c._id,
-        user: u.name || u.fullName || u.username || "User",
+        userId: u._id || (typeof c.user === "string" ? c.user : undefined),
+        user: u.displayName || u.name || u.fullName || u.username || "User",
         tag: u.batch || "",
         text: c.text,
       };
@@ -124,11 +148,16 @@ function mapPostToJob(p) {
   };
 }
 
-function usePosts() {
+function usePosts(serverParams = {}) {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  const paramsKey = useMemo(() => JSON.stringify(serverParams || {}), [serverParams]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,12 +165,18 @@ function usePosts() {
       try {
         setLoading(true);
         setError(null);
-        const res = await api.get("/posts/", { signal: controller.signal });
+        const parsedParams = JSON.parse(paramsKey);
+        const res = await api.get("/posts/feed", {
+          params: { mode: "recommended", page: 1, limit: 10, ...parsedParams },
+          signal: controller.signal,
+        });
         const data = res.data;
         const list = Array.isArray(data)
           ? data
           : data?.posts || data?.data || [];
         setJobs(list.map(mapPostToJob));
+        setPage(1);
+        setHasMore(Boolean(data?.hasMore));
       } catch (err) {
         if (err.code === "ERR_CANCELED" || err.name === "CanceledError") return;
         setError(
@@ -152,9 +187,45 @@ function usePosts() {
       }
     })();
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, paramsKey]);
 
-  return { jobs, loading, error, reload: () => setReloadKey((k) => k + 1) };
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    try {
+      setLoadingMore(true);
+      const parsedParams = JSON.parse(paramsKey);
+      const res = await api.get("/posts/feed", {
+        params: { mode: "recommended", page: nextPage, limit: 10, ...parsedParams },
+      });
+      const data = res.data;
+      const list = Array.isArray(data)
+        ? data
+        : data?.posts || data?.data || [];
+      setJobs((prev) => {
+        const seenIds = new Set(prev.map((j) => j.id));
+        const nextItems = list.map(mapPostToJob).filter((j) => !seenIds.has(j.id));
+        return [...prev, ...nextItems];
+      });
+      setPage(nextPage);
+      setHasMore(Boolean(data?.hasMore));
+    } catch (err) {
+      console.error("Failed to load more posts:", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  return {
+    jobs,
+    setJobs,
+    loading,
+    loadingMore,
+    hasMore,
+    loadMore,
+    error,
+    reload: () => setReloadKey((k) => k + 1),
+  };
 }
 
 const REPORT_REASONS = [
@@ -415,6 +486,17 @@ const initials = (name = "") =>
     .join("")
     .toUpperCase();
 
+// Snap any uploaded image to the closest supported portal aspect ratio:
+// 16:9 (1.778), 3:2 (1.5), 1:1 (1.0), or 4:5 (0.8)
+function detectStandardRatioClass(width, height) {
+  if (!width || !height) return "heroRatio16x9";
+  const r = width / height;
+  if (r >= 1.63) return "heroRatio16x9";
+  if (r >= 1.25) return "heroRatio3x2";
+  if (r >= 0.9) return "heroRatio1x1";
+  return "heroRatio4x5";
+}
+
 function useOutsideClick(ref, handler) {
   useEffect(() => {
     const listener = (e) => {
@@ -540,23 +622,84 @@ function relevanceScore(job, q) {
   return s;
 }
 
+/* Static fixed filter options so the sidebar stays consistent regardless of loaded posts */
+const STATIC_DOMAINS = [
+  "Software Engineering",
+  "AI & Data Science",
+  "Cloud & DevOps",
+  "Cybersecurity",
+  "UI/UX & Product",
+  "Core Engineering",
+  "Finance & FinTech",
+  "Management & Consulting",
+];
+
+const STATIC_BATCHES = [
+  "2020",
+  "2021",
+  "2022",
+  "2023",
+  "2024",
+  "2025",
+  "2026",
+  "2027",
+];
+
+const STATIC_COMPS = [
+  "6 – 10 LPA (Standard Tier)",
+  "10 – 15 LPA (Dream Tier)",
+  "15+ LPA (Super Dream)",
+  "Stipend / Internship",
+];
+
+const STATIC_LOCATIONS = [
+  "Chennai",
+  "Bengaluru",
+  "Hyderabad",
+  "Pune",
+  "Mumbai",
+  "Delhi NCR",
+  "Remote",
+];
+
+const STATIC_ENGAGEMENTS = [
+  "Full-time",
+  "Internship",
+  "Internship + PPO",
+  "Part-time",
+  "Contract",
+];
+
+const STATIC_EXPERIENCE = [
+  "Fresher (0-1 yrs)",
+  "Junior (1-3 yrs)",
+  "Mid-Level (3-5 yrs)",
+  "Senior (5+ yrs)",
+];
+
 /* Filter state helpers */
 const EMPTY_FILTERS = () => ({
   referralOnly: false,
+  freshersOnly: false,
+  remoteOnly: false,
   domains: new Set(),
   batch: null,
   comps: new Set(),
   location: null,
   engagement: null,
+  experience: null,
 });
 
 const countActive = (f) =>
   (f.referralOnly ? 1 : 0) +
+  (f.freshersOnly ? 1 : 0) +
+  (f.remoteOnly ? 1 : 0) +
   f.domains.size +
   (f.batch ? 1 : 0) +
   f.comps.size +
   (f.location ? 1 : 0) +
-  (f.engagement ? 1 : 0);
+  (f.engagement ? 1 : 0) +
+  (f.experience ? 1 : 0);
 
 const toggleInSet = (set, v) => {
   const next = new Set(set);
@@ -596,12 +739,7 @@ function useToast() {
     );
   };
 
-  const Toast = () => (
-    <div className={cx(styles.toast, toast.show && styles.toastVisible)}>
-      <Icon name="check_circle" className={styles.toastIcon} />
-      <span className={styles.toastText}>{toast.message}</span>
-    </div>
-  );
+  const Toast = () => null;
 
   return { showToast, Toast };
 }
@@ -794,6 +932,7 @@ function ShareModal({ job, conversations = [], onClose, onSend, showToast }) {
           text: shareText,
           url: shareUrl,
         });
+        api.post(`/posts/${job.id}/share`).catch(() => {});
         close();
       } catch (err) {
         if (err?.name !== "AbortError") {
@@ -1102,6 +1241,12 @@ function PdfLightbox({
         <a
           href={src}
           download
+          onClick={(e) => {
+            if (Capacitor.isNativePlatform()) {
+              e.preventDefault();
+              openOrDownloadUrl(src);
+            }
+          }}
           className={styles.pdfIconBtn}
           aria-label="Download"
         >
@@ -1116,13 +1261,20 @@ function PdfLightbox({
         </button>
       </div>
       <div className={styles.pdfLightboxBody}>
-        <PdfStage
-          pdf={pdf}
-          error={error}
-          page={page}
-          numPages={numPages}
-          onGo={onGo}
-          className={styles.pdfStageFull}
+        <iframe
+          src={
+            !Capacitor.isNativePlatform() && isPdfUrl(src)
+              ? `${src}#toolbar=1&navpanes=0`
+              : `https://docs.google.com/gview?url=${encodeURIComponent(String(src || "").split("#")[0])}&embedded=true`
+          }
+          title={title}
+          style={{
+            width: "100%",
+            height: "100%",
+            minHeight: "82vh",
+            border: "none",
+            background: "#ffffff",
+          }}
         />
       </div>
     </div>,
@@ -1131,85 +1283,40 @@ function PdfLightbox({
 }
 
 function PdfViewer({ src, title }) {
-  const [pdf, setPdf] = useState(null);
-  const [numPages, setNumPages] = useState(0);
-  const [page, setPage] = useState(1);
-  const [ratio, setRatio] = useState(4 / 3);
-  const [error, setError] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    let task = null;
-    const controller = new AbortController();
-
-    (async () => {
-      try {
-        setError(false);
-        // Plain cross-origin GET: no cookies, no Authorization header (the
-        // axios instance adds a Bearer token, which S3 rejects and which also
-        // forces a CORS preflight).
-        const res = await fetch(src, {
-          mode: "cors",
-          credentials: "omit",
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buffer = await res.arrayBuffer();
-        if (cancelled) return;
-
-        task = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-        const doc = await task.promise;
-        const first = await doc.getPage(1);
-        if (cancelled) return;
-
-        const vp = first.getViewport({ scale: 1 });
-        setRatio(vp.width / vp.height);
-        setNumPages(doc.numPages);
-        setPdf(doc);
-      } catch (err) {
-        if (cancelled || err?.name === "AbortError") return;
-        console.error(
-          "PDF load failed:",
-          src,
-          err,
-          "\nIf this says 'Failed to fetch', the S3 bucket is missing a CORS rule for this origin.",
-        );
-        setError(true);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      task?.destroy();
-    };
-  }, [src]);
-
-  const go = (d) => setPage((p) => Math.min(numPages || 1, Math.max(1, p + d)));
+  const cleanSrc = String(src || "").split("#")[0];
+  const viewerSrc =
+    !Capacitor.isNativePlatform() && isPdfUrl(cleanSrc)
+      ? `${cleanSrc}#toolbar=0&navpanes=0&scrollbar=0`
+      : `https://docs.google.com/gview?url=${encodeURIComponent(cleanSrc)}&embedded=true`;
 
   return (
     <div className={styles.pdfWrap}>
-      <PdfStage
-        pdf={pdf}
-        error={error}
-        page={page}
-        numPages={numPages}
-        onGo={go}
-        style={{ aspectRatio: ratio }}
+      <iframe
+        src={viewerSrc}
+        title={title}
+        style={{
+          width: "100%",
+          height: "460px",
+          border: "none",
+          display: "block",
+          background: "#ffffff",
+        }}
       />
       <div className={styles.pdfBar}>
         <span className={styles.pdfTitle}>{title}</span>
-        {numPages > 0 && (
-          <span className={styles.pdfCount}>
-            {page} / {numPages}
-          </span>
-        )}
         <a
           href={src}
           download
+          onClick={(e) => {
+            if (Capacitor.isNativePlatform()) {
+              e.preventDefault();
+              openOrDownloadUrl(src);
+            }
+          }}
           className={styles.pdfIconBtn}
-          aria-label="Download PDF"
+          aria-label="Download Document"
         >
           <Icon name="download" className={styles.icon18} />
         </a>
@@ -1226,11 +1333,11 @@ function PdfViewer({ src, title }) {
         <PdfLightbox
           title={title}
           src={src}
-          pdf={pdf}
-          error={error}
-          page={page}
-          numPages={numPages}
-          onGo={go}
+          pdf={null}
+          error={false}
+          page={1}
+          numPages={1}
+          onGo={() => {}}
           onClose={() => setExpanded(false)}
         />
       )}
@@ -1453,6 +1560,48 @@ function ImageLightbox({ images, index, onChange, onClose, alt }) {
   );
 }
 
+function ExpandableDescription({ text }) {
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const pRef = useRef(null);
+
+  useEffect(() => {
+    const check = () => {
+      const el = pRef.current;
+      if (!el || expanded) return;
+      setCanExpand(el.scrollHeight > el.clientHeight + 2);
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [text, expanded]);
+
+  if (!text) return null;
+
+  return (
+    <>
+      <p
+        ref={pRef}
+        className={cx(
+          styles.descriptionText,
+          !expanded && styles.descriptionClamped,
+        )}
+      >
+        {text}
+      </p>
+      {(canExpand || expanded) && (
+        <button
+          type="button"
+          className={styles.readMoreBtn}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? "Show less" : "Read more"}
+        </button>
+      )}
+    </>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Job card                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -1493,10 +1642,21 @@ function CommentText({ text }) {
   );
 }
 
-function JobCard({ job, conversations, onReport, showToast }) {
-  const [liked, setLiked] = useState(false);
+function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
+  const navigate = useNavigate();
+  const currentUser = getUser();
+  const myId = currentUser?.id || currentUser?._id;
+  const isAdmin =
+    String(getRole() || currentUser?.role || "").toUpperCase() === "ADMIN";
+  const role = String(getRole() || currentUser?.role || "STUDENT").toUpperCase();
+  const openAuthor = () => {
+    if (!job.alumni.id) return;
+    const base = role === "ADMIN" ? "/admin" : role === "ALUMNI" ? "/alumni" : "/student";
+    navigate(`${base}/profile/${encodeURIComponent(job.alumni.id)}`);
+  };
+  const [liked, setLiked] = useState(Boolean(job.liked));
   const [likes, setLikes] = useState(job.likes);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(Boolean(job.saved));
   const [comments, setComments] = useState(job.comments || []);
   const [showComments, setShowComments] = useState(false);
   const [draft, setDraft] = useState("");
@@ -1504,12 +1664,17 @@ function JobCard({ job, conversations, onReport, showToast }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [portrait, setPortrait] = useState(false);
+  const [ratioClass, setRatioClass] = useState("heroRatio16x9");
 
   // Image carousel (shown when a post has 2+ images)
   const images = job.images || [];
   const [imgIndex, setImgIndex] = useState(0);
   const currentImage = images[imgIndex] || null;
   const hasMultiple = images.length > 1;
+  useEffect(() => {
+    setPortrait(false);
+    setRatioClass("heroRatio16x9");
+  }, [imgIndex]);
   const imgTouchX = useRef(null);
   const swipedRef = useRef(false); // true when the last touch was a swipe, not a tap
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -1548,41 +1713,92 @@ function JobCard({ job, conversations, onReport, showToast }) {
     return () => document.removeEventListener("pointerdown", handler);
   }, [showComments]);
 
-  const toggleLike = () => {
-    setLiked((v) => !v);
-    setLikes((n) => (liked ? n - 1 : n + 1));
+  const toggleLike = async () => {
+    const prevLiked = liked;
+    const prevLikes = likes;
+    setLiked(!prevLiked);
+    setLikes(prevLiked ? Math.max(0, prevLikes - 1) : prevLikes + 1);
+    try {
+      const res = await api.post("/posts/like/toggle", { postId: job.id });
+      if (typeof res.data?.liked === "boolean") setLiked(res.data.liked);
+      if (typeof res.data?.likes === "number") setLikes(res.data.likes);
+    } catch (err) {
+      setLiked(prevLiked);
+      setLikes(prevLikes);
+      showToast(err.response?.data?.message || "Failed to update like");
+    }
   };
 
   const copyLink = () => {
     const url = `${window.location.origin}${window.location.pathname}#job-${job.id}`;
     navigator.clipboard?.writeText(url);
+    api.post(`/posts/${job.id}/share`).catch(() => {});
     showToast(`Link copied for ${job.company} ${job.role}`);
     setMenuOpen(false);
   };
 
-  const handleShare = () => setShareOpen(true);
-
-  const toggleBookmark = () => {
-    setSaved((v) => {
-      showToast(
-        v
-          ? "Removed from saved opportunities"
-          : "Opportunity bookmarked successfully",
-      );
-      return !v;
-    });
-    setMenuOpen(false);
+  const handleShare = () => {
+    setShareOpen(true);
+    api.post(`/posts/${job.id}/view`).catch(() => {});
   };
 
-  const addComment = (e) => {
+  const toggleBookmark = async () => {
+    const prevSaved = saved;
+    setSaved(!prevSaved);
+    setMenuOpen(false);
+    try {
+      const res = await api.post(`/posts/${job.id}/save`);
+      const nextSaved = Boolean(res.data?.saved);
+      setSaved(nextSaved);
+      showToast(
+        nextSaved
+          ? "Post saved to your profile"
+          : "Removed from saved posts",
+      );
+    } catch (err) {
+      setSaved(prevSaved);
+      showToast(err.response?.data?.message || "Failed to save post");
+    }
+  };
+
+  const addComment = async (e) => {
     e.preventDefault();
-    if (!draft.trim()) return;
-    setComments((c) => [
-      ...c,
-      { id: Date.now(), user: "You", tag: "You", text: draft.trim() },
-    ]);
-    setDraft("");
-    showToast("Comment published to alumni thread");
+    const text = draft.trim();
+    if (!text) return;
+    try {
+      const res = await api.post("/posts/comments", {
+        postId: job.id,
+        text,
+      });
+      const created = res.data?.comment;
+      const u = created?.user && typeof created.user === "object" ? created.user : {};
+      setComments((c) => [
+        ...c,
+        {
+          id: created?._id || Date.now(),
+          userId: u._id || myId,
+          user: u.displayName || u.name || u.username || "You",
+          tag: "",
+          text: created?.text || text,
+        },
+      ]);
+      setDraft("");
+      showToast("Comment published to alumni thread");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Failed to publish comment");
+    }
+  };
+
+  const handleDeleteComment = async (commentId) => {
+    try {
+      await api.delete("/posts/comments", {
+        data: { postId: job.id, commentId },
+      });
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      showToast("Comment deleted");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Failed to delete comment");
+    }
   };
 
   return (
@@ -1590,7 +1806,7 @@ function JobCard({ job, conversations, onReport, showToast }) {
       {/* ---------- Alumni header ---------- */}
       <div className={styles.cardHeader}>
         <div className={styles.cardHeaderLeft}>
-          <div className={styles.avatarWrap}>
+          <button type="button" className={styles.avatarWrap} onClick={openAuthor} disabled={!job.alumni.id} aria-label={`Open ${job.alumni.name}'s profile`}>
             {job.alumni.avatar ? (
               <img
                 src={job.alumni.avatar}
@@ -1602,10 +1818,10 @@ function JobCard({ job, conversations, onReport, showToast }) {
                 {initials(job.alumni.name)}
               </div>
             )}
-          </div>
+          </button>
           <div className={styles.alumniInfo}>
             <div className={styles.alumniNameRow}>
-              <span className={styles.alumniName}>{job.alumni.name}</span>
+              <button type="button" className={styles.alumniName} onClick={openAuthor} disabled={!job.alumni.id}>{job.alumni.name}</button>
               {job.alumni.batch && (
                 <span className={styles.batchTag}>{job.alumni.batch}</span>
               )}
@@ -1613,10 +1829,7 @@ function JobCard({ job, conversations, onReport, showToast }) {
                 <span className={styles.postedAgo}>· {job.postedAgo}</span>
               )}
             </div>
-            <span className={styles.designationText}>
-              {job.alumni.designation}
-              {job.company ? ` at ${job.company}` : ""}
-            </span>
+            <div className={styles.authorWork}>{[...new Set([job.alumni.designation, job.alumni.company, job.alumni.role].filter(Boolean))].join(" · ")}</div>
           </div>
         </div>
 
@@ -1644,15 +1857,27 @@ function JobCard({ job, conversations, onReport, showToast }) {
                 />{" "}
                 Bookmark
               </button>
-              <button
-                onClick={() => {
-                  setMenuOpen(false);
-                  setReportOpen(true);
-                }}
-                className={cx(styles.menuItem, styles.menuItemDanger)}
-              >
-                <Icon name="flag" className={styles.icon18} /> Report Post
-              </button>
+              {onDeletePost ? (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDeletePost(job.id);
+                  }}
+                  className={cx(styles.menuItem, styles.menuItemDanger)}
+                >
+                  <Icon name="close" className={styles.icon18} /> Delete Post
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setReportOpen(true);
+                  }}
+                  className={cx(styles.menuItem, styles.menuItemDanger)}
+                >
+                  <Icon name="flag" className={styles.icon18} /> Report Post
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1664,22 +1889,12 @@ function JobCard({ job, conversations, onReport, showToast }) {
           src={job.pdf.url}
           title={job.pdf.title || `${job.role} · ${job.company}`}
         />
-      ) : (
+      ) : currentImage ? (
         <div
           className={cx(
             styles.heroBanner,
-            portrait && styles.heroBannerPortrait,
+            currentImage && styles[ratioClass],
           )}
-          style={
-            fullImage
-              ? {
-                  height: "auto",
-                  minHeight: 0,
-                  maxHeight: "none",
-                  aspectRatio: "auto",
-                }
-              : undefined
-          }
           onTouchStart={(e) => {
             imgTouchX.current = e.touches[0].clientX;
             swipedRef.current = false;
@@ -1694,63 +1909,30 @@ function JobCard({ job, conversations, onReport, showToast }) {
             }
           }}
         >
-          {currentImage ? (
-            <>
-              {portrait && (
-                <img
-                  src={currentImage}
-                  alt=""
-                  aria-hidden="true"
-                  className={styles.heroBackdrop}
-                />
-              )}
-              <img
-                key={currentImage}
-                src={currentImage}
-                alt={`${job.company} workplace`}
-                loading="lazy"
-                onClick={() => {
-                  if (swipedRef.current) {
-                    swipedRef.current = false;
-                    return;
-                  }
-                  setLightboxOpen(true);
-                }}
-                onLoad={(e) =>
-                  setPortrait(
-                    e.currentTarget.naturalHeight >
-                      e.currentTarget.naturalWidth,
-                  )
-                }
-                className={cx(
-                  styles.heroImg,
-                  portrait && styles.heroImgContain,
-                )}
-                style={
-                  fullImage
-                    ? {
-                        position: "static",
-                        display: "block",
-                        width: "100%",
-                        height: "auto",
-                        maxHeight: "none",
-                        objectFit: "contain",
-                      }
-                    : undefined
-                }
-              />
-            </>
-          ) : (
-            <div className={styles.heroGradientBg}>
-              <div className={styles.heroGradientTextWrap}>
-                <span className={styles.heroTypeLabel}>
-                  {job.type ? `${job.type} Program` : "Opportunity"}
-                </span>
-                <h2 className={styles.heroRoleTitle}>{job.role}</h2>
-              </div>
-              <div className={styles.heroMonogram}>{initials(job.company)}</div>
-            </div>
-          )}
+          <img
+            key={currentImage}
+            src={currentImage}
+            alt={`${job.company} workplace`}
+            loading="lazy"
+            onClick={() => {
+              if (swipedRef.current) {
+                swipedRef.current = false;
+                return;
+              }
+              setLightboxOpen(true);
+            }}
+            onLoad={(e) => {
+              const { naturalWidth, naturalHeight } = e.currentTarget;
+              setPortrait(naturalHeight > naturalWidth);
+              setRatioClass(
+                detectStandardRatioClass(naturalWidth, naturalHeight),
+              );
+            }}
+            className={cx(
+              styles.heroImg,
+              portrait && styles.heroImgContain,
+            )}
+          />
           <div
             className={styles.heroOverlay}
             style={fullImage ? { display: "none" } : undefined}
@@ -1777,40 +1959,82 @@ function JobCard({ job, conversations, onReport, showToast }) {
               </button>
             </>
           )}
-
-          {currentImage && (
-            <div
-              className={styles.heroBottomBar}
-              style={
-                fullImage
-                  ? {
-                      position: "static",
-                      background: "#0f172a",
-                      padding: "12px 16px",
-                    }
-                  : undefined
-              }
-            >
-              <div>
-                <div className={styles.heroCompanyLabel}>{job.company}</div>
-                <h2 className={styles.heroRoleHeading}>{job.role}</h2>
-              </div>
-              {(job.directReferral || job.highVolumeReferrals) && (
-                <div className={styles.heroReferralPill}>
-                  <Icon
-                    name="verified_user"
-                    className={styles.heroReferralIcon}
-                  />
-                  {job.directReferral || "Velammal Exclusive Priority"}
-                </div>
-              )}
-            </div>
-          )}
         </div>
-      )}
+      ) : null}
 
       {/* ---------- Body ---------- */}
       <div className={styles.cardBody}>
+        {job.isAnnouncement && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              padding: "12px 14px",
+              borderRadius: "14px",
+              background: "linear-gradient(135deg, #fbf3e4 0%, #fffdf9 100%)",
+              border: "1px solid #eadfd5",
+              borderLeft: "4px solid #800000",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  background: "#800000",
+                  color: "#ffd42a",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  letterSpacing: "0.03em",
+                  textTransform: "uppercase",
+                }}
+              >
+                <Megaphone size={12} />
+                <span>Official Announcement</span>
+              </span>
+            </div>
+            {job.title && (
+              <h3 className={styles.heroRoleHeading} style={{ margin: 0 }}>
+                {job.title}
+              </h3>
+            )}
+          </div>
+        )}
+
+        {!job.isAnnouncement && !job.pdf && (job.company || job.role) && (
+          <div className={styles.heroBottomBar}>
+            <div className={styles.heroTitleBlock}>
+              {job.role && (
+                <div className={styles.heroRoleRow}>
+                  <span className={styles.heroRoleIcon} aria-hidden="true">
+                    <Briefcase size={15} />
+                  </span>
+                  <h3 className={styles.heroRoleHeading}>{job.role}</h3>
+                </div>
+              )}
+              {job.company && (
+                <div className={styles.heroCompanyBadge}>
+                  <Building2 size={13} aria-hidden="true" />
+                  <span>{job.company}</span>
+                </div>
+              )}
+            </div>
+            {(job.directReferral || job.highVolumeReferrals) && (
+              <div className={styles.heroReferralPill}>
+                <Icon
+                  name="verified_user"
+                  className={styles.heroReferralIcon}
+                />
+                {job.directReferral || "Velammal Exclusive Priority"}
+              </div>
+            )}
+          </div>
+        )}
+
         {(job.type ||
           job.freshers ||
           job.remote ||
@@ -1863,9 +2087,8 @@ function JobCard({ job, conversations, onReport, showToast }) {
           </div>
         )}
 
-        {job.description && (
-          <p className={styles.descriptionText}>{job.description}</p>
-        )}
+
+        {job.description && <ExpandableDescription text={job.description} />}
 
         {job.tags?.length > 0 && (
           <div className={styles.tagsRow}>
@@ -1901,14 +2124,16 @@ function JobCard({ job, conversations, onReport, showToast }) {
           <MetaPill icon="code" label="Hiring Loop" value={job.hiringLoop} />
         </div>
 
-        {job.skills?.length > 0 && (
+        {job.skills?.filter((s) => !(job.isAnnouncement && /official announcement/i.test(String(s)))).length > 0 && (
           <div className={styles.skillsRow}>
             <span className={styles.skillsLabel}>Skills:</span>
-            {job.skills.map((s) => (
-              <span key={s} className={styles.skillChip}>
-                {s}
-              </span>
-            ))}
+            {job.skills
+              .filter((s) => !(job.isAnnouncement && /official announcement/i.test(String(s))))
+              .map((s) => (
+                <span key={s} className={styles.skillChip}>
+                  {s}
+                </span>
+              ))}
           </div>
         )}
 
@@ -1920,7 +2145,7 @@ function JobCard({ job, conversations, onReport, showToast }) {
               rel="noopener noreferrer"
               className={styles.ctaBtn}
             >
-              <span>{job.applyLabel || "Apply on company portal"}</span>
+              <span>{job.isAnnouncement ? (job.applyLabel || "Open Announcement Link") : (job.applyLabel || "Apply Now")}</span>
               <Icon name="arrow_forward" className={styles.ctaIcon} />
             </a>
           </div>
@@ -2001,6 +2226,23 @@ function JobCard({ job, conversations, onReport, showToast }) {
                         {c.tag && (
                           <span className={styles.commentTag}>{c.tag}</span>
                         )}
+                        {(isAdmin || (myId && c.userId === myId)) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteComment(c.id)}
+                            style={{
+                              marginLeft: "auto",
+                              border: "none",
+                              background: "transparent",
+                              color: "#dc2626",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                       <CommentText text={c.text} />
                     </div>
@@ -2041,7 +2283,12 @@ function JobCard({ job, conversations, onReport, showToast }) {
       {reportOpen && (
         <ReportModal
           onClose={() => setReportOpen(false)}
-          onSubmit={(payload) => {
+          onSubmit={async (payload) => {
+            try {
+              await api.post(`/posts/${job.id}/report`, payload);
+            } catch {
+              // Keep optimistic feedback if offline
+            }
             onReport?.(job.id, payload);
             setReportOpen(false);
             showToast("Report submitted for moderator review.");
@@ -2054,9 +2301,31 @@ function JobCard({ job, conversations, onReport, showToast }) {
           job={job}
           conversations={conversations}
           onClose={() => setShareOpen(false)}
-          onSend={() => {
-            // Wire into your DM send call, e.g.
-            // api.post("/messages", { to: contact.id, postId: sharedJob.id })
+          onSend={async (contact, sharedJob) => {
+            if (!contact?.receiverId) return;
+            try {
+              await sendMessageApi({
+                receiverId: contact.receiverId,
+                messageType: "sharedPost",
+                sharedPost: {
+                  id: sharedJob.id,
+                  title: sharedJob.role || sharedJob.company,
+                  company: sharedJob.company || "",
+                  location: sharedJob.location || "",
+                  type: sharedJob.type || "",
+                  package: sharedJob.package || "",
+                  eligibility: sharedJob.eligibility || "",
+                  content: sharedJob.description || "",
+                  fileUrls: sharedJob.images || [],
+                  author: { name: sharedJob.alumni?.name || "Alumni" },
+                },
+              });
+              api.post(`/posts/${sharedJob.id}/share`).catch(() => {});
+            } catch (err) {
+              showToast(
+                err.response?.data?.message || "Failed to share post in message"
+              );
+            }
           }}
           showToast={showToast}
         />
@@ -2190,6 +2459,7 @@ function Controls({
   setSort,
   onOpenFilters,
   activeCount,
+  isMobile,
 }) {
   return (
     <div className={styles.controls}>
@@ -2203,7 +2473,7 @@ function Controls({
             className={styles.controlsSearchInput}
           />
         </div>
-        <SortMenu sort={sort} setSort={setSort} />
+        {!isMobile && <SortMenu sort={sort} setSort={setSort} />}
         <button
           type="button"
           onClick={onOpenFilters}
@@ -2245,12 +2515,7 @@ function EmptyState({ onReset }) {
 }
 
 function LoadingState() {
-  return (
-    <div className={styles.emptyState}>
-      <span className={styles.pdfSpinner} />
-      <p className={styles.emptyText}>Loading opportunities…</p>
-    </div>
-  );
+  return <FeedSkeleton count={3} />;
 }
 
 function ErrorState({ message, onRetry }) {
@@ -2303,19 +2568,33 @@ function FilterSidebar({
   jobs,
   value,
   onChange,
+  sortValue,
+  onSortChange,
   onReset,
   onClose,
   onApply,
   isMobile,
 }) {
-  const domainFacets = useFacetCounts(jobs, (j) => j.domain);
-  const batchFacets = useFacetCounts(jobs, extractBatch);
-  const compFacets = useFacetCounts(jobs, compensationTier);
-  const locationFacets = useFacetCounts(jobs, (j) => j.location);
-  const engagementFacets = useFacetCounts(jobs, engagementLabel);
+  const domainCounts = useMemo(() => {
+    const m = new Map();
+    jobs.forEach((j) => {
+      if (j.domain) m.set(j.domain.toLowerCase(), (m.get(j.domain.toLowerCase()) || 0) + 1);
+    });
+    return m;
+  }, [jobs]);
+
+  const compCounts = useMemo(() => {
+    const m = new Map();
+    jobs.forEach((j) => {
+      const c = isStipend(j) ? "Stipend / Internship" : compensationTier(j);
+      if (c) m.set(c, (m.get(c) || 0) + 1);
+    });
+    return m;
+  }, [jobs]);
 
   const set = (patch) => onChange({ ...value, ...patch });
-  const hasActive = countActive(value) > 0;
+  const hasActive =
+    countActive(value) > 0 || (isMobile && sortValue !== "relevant");
 
   // mobile: slide-from-top animation + scroll lock
   const [visible, setVisible] = useState(false);
@@ -2365,131 +2644,194 @@ function FilterSidebar({
         </div>
       </div>
 
-      <div className={cx(styles.filterSection, styles.filterToggleSection)}>
-        <div className={styles.filterToggleRow}>
-          <div>
-            <p className={styles.filterToggleLabel}>Alumni Referral</p>
-            <p className={styles.filterToggleSub}>
-              Only jobs with verified alum referrals
-            </p>
+      {isMobile && (
+        <div className={cx(styles.filterSection, styles.filterToggleSection)}>
+          <span className={styles.filterSectionTitle}>Sort By</span>
+          <div className={styles.filterPillGrid}>
+            {SORT_OPTIONS.map((o) => (
+              <FilterPillButton
+                key={o.value}
+                active={sortValue === o.value}
+                onClick={() => onSortChange?.(o.value)}
+              >
+                {o.label}
+              </FilterPillButton>
+            ))}
           </div>
-          <label className={styles.toggleSwitch}>
-            <input
-              type="checkbox"
-              checked={value.referralOnly}
-              onChange={() => set({ referralOnly: !value.referralOnly })}
-            />
-            <span className={styles.toggleSlider} />
-          </label>
+        </div>
+      )}
+
+      <div
+        className={cx(
+          styles.filterSection,
+          !isMobile && styles.filterToggleSection,
+        )}
+      >
+        <div className={styles.filterToggleGrid}>
+          <div className={styles.filterToggleRow}>
+            <div>
+              <p className={styles.filterToggleLabel}>Alumni Referral</p>
+              <p className={styles.filterToggleSub}>
+                Only jobs with verified alum referrals
+              </p>
+            </div>
+            <label className={styles.toggleSwitch}>
+              <input
+                type="checkbox"
+                checked={value.referralOnly}
+                onChange={() => set({ referralOnly: !value.referralOnly })}
+              />
+              <span className={styles.toggleSlider} />
+            </label>
+          </div>
+
+          <div className={styles.filterToggleRow}>
+            <div>
+              <p className={styles.filterToggleLabel}>Freshers Welcome</p>
+              <p className={styles.filterToggleSub}>
+                Entry-level &amp; 0–1 year friendly roles
+              </p>
+            </div>
+            <label className={styles.toggleSwitch}>
+              <input
+                type="checkbox"
+                checked={value.freshersOnly}
+                onChange={() => set({ freshersOnly: !value.freshersOnly })}
+              />
+              <span className={styles.toggleSlider} />
+            </label>
+          </div>
+
+          <div className={styles.filterToggleRow}>
+            <div>
+              <p className={styles.filterToggleLabel}>Remote Eligible</p>
+              <p className={styles.filterToggleSub}>
+                Work-from-home &amp; hybrid opportunities
+              </p>
+            </div>
+            <label className={styles.toggleSwitch}>
+              <input
+                type="checkbox"
+                checked={value.remoteOnly}
+                onChange={() => set({ remoteOnly: !value.remoteOnly })}
+              />
+              <span className={styles.toggleSlider} />
+            </label>
+          </div>
         </div>
       </div>
 
-      {domainFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <div className={styles.filterSectionHeader}>
-            <span className={styles.filterSectionTitle}>
-              Domain / Specialty
+      <div className={styles.filterSection}>
+        <div className={styles.filterSectionHeader}>
+          <span className={styles.filterSectionTitle}>
+            Domain / Specialty
+          </span>
+          {value.domains.size > 0 && (
+            <span className={styles.filterSelectedTag}>
+              Selected {value.domains.size}
             </span>
-            {value.domains.size > 0 && (
-              <span className={styles.filterSelectedTag}>
-                Selected {value.domains.size}
-              </span>
-            )}
-          </div>
-          <div className={styles.filterList}>
-            {domainFacets.map(({ value: v, count }) => (
-              <FilterCheckbox
-                key={v}
-                checked={value.domains.has(v)}
-                onChange={() => set({ domains: toggleInSet(value.domains, v) })}
-                label={v}
-                count={count}
-              />
-            ))}
-          </div>
+          )}
         </div>
-      )}
-
-      {batchFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <span className={styles.filterSectionTitle}>Graduating Batch</span>
-          <div className={styles.filterPillGrid}>
-            {batchFacets.map(({ value: v }) => (
-              <FilterPillButton
-                key={v}
-                active={value.batch === v}
-                onClick={() => set({ batch: value.batch === v ? null : v })}
-              >
-                {v}
-              </FilterPillButton>
-            ))}
-          </div>
+        <div className={styles.filterList}>
+          {STATIC_DOMAINS.map((v) => (
+            <FilterCheckbox
+              key={v}
+              checked={value.domains.has(v)}
+              onChange={() => set({ domains: toggleInSet(value.domains, v) })}
+              label={v}
+              count={domainCounts.get(v.toLowerCase()) || 0}
+            />
+          ))}
         </div>
-      )}
+      </div>
 
-      {compFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <div className={styles.filterSectionHeader}>
-            <span className={styles.filterSectionTitle}>
-              Compensation Range
+      <div className={styles.filterSection}>
+        <span className={styles.filterSectionTitle}>Experience Level</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_EXPERIENCE.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.experience === v}
+              onClick={() => set({ experience: value.experience === v ? null : v })}
+            >
+              {v}
+            </FilterPillButton>
+          ))}
+        </div>
+      </div>
+
+      <div className={styles.filterSection}>
+        <span className={styles.filterSectionTitle}>Graduating Batch</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_BATCHES.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.batch === v}
+              onClick={() => set({ batch: value.batch === v ? null : v })}
+            >
+              {v}
+            </FilterPillButton>
+          ))}
+        </div>
+      </div>
+
+      <div className={styles.filterSection}>
+        <div className={styles.filterSectionHeader}>
+          <span className={styles.filterSectionTitle}>
+            Compensation Range
+          </span>
+          {value.comps.size > 0 && (
+            <span className={styles.filterSelectedTag}>
+              Selected {value.comps.size}
             </span>
-            {value.comps.size > 0 && (
-              <span className={styles.filterSelectedTag}>
-                Selected {value.comps.size}
-              </span>
-            )}
-          </div>
-          <div className={styles.filterList}>
-            {compFacets.map(({ value: v, count }) => (
-              <FilterCheckbox
-                key={v}
-                checked={value.comps.has(v)}
-                onChange={() => set({ comps: toggleInSet(value.comps, v) })}
-                label={v}
-                count={count}
-              />
-            ))}
-          </div>
+          )}
         </div>
-      )}
+        <div className={styles.filterList}>
+          {STATIC_COMPS.map((v) => (
+            <FilterCheckbox
+              key={v}
+              checked={value.comps.has(v)}
+              onChange={() => set({ comps: toggleInSet(value.comps, v) })}
+              label={v}
+              count={compCounts.get(v) || 0}
+            />
+          ))}
+        </div>
+      </div>
 
-      {locationFacets.length > 0 && (
-        <div className={styles.filterSection}>
-          <span className={styles.filterSectionTitle}>Primary Location</span>
-          <div className={styles.filterPillGrid}>
-            {locationFacets.map(({ value: v }) => (
-              <FilterPillButton
-                key={v}
-                active={value.location === v}
-                onClick={() =>
-                  set({ location: value.location === v ? null : v })
-                }
-              >
-                {v}
-              </FilterPillButton>
-            ))}
-          </div>
+      <div className={styles.filterSection}>
+        <span className={styles.filterSectionTitle}>Primary Location</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_LOCATIONS.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.location === v}
+              onClick={() =>
+                set({ location: value.location === v ? null : v })
+              }
+            >
+              {v}
+            </FilterPillButton>
+          ))}
         </div>
-      )}
+      </div>
 
-      {engagementFacets.length > 0 && (
-        <div className={cx(styles.filterSection, styles.filterSectionLast)}>
-          <span className={styles.filterSectionTitle}>Engagement Type</span>
-          <div className={styles.filterPillGrid}>
-            {engagementFacets.map(({ value: v }) => (
-              <FilterPillButton
-                key={v}
-                active={value.engagement === v}
-                onClick={() =>
-                  set({ engagement: value.engagement === v ? null : v })
-                }
-              >
-                {v}
-              </FilterPillButton>
-            ))}
-          </div>
+      <div className={cx(styles.filterSection, styles.filterSectionLast)}>
+        <span className={styles.filterSectionTitle}>Engagement Type</span>
+        <div className={styles.filterPillGrid}>
+          {STATIC_ENGAGEMENTS.map((v) => (
+            <FilterPillButton
+              key={v}
+              active={value.engagement === v}
+              onClick={() =>
+                set({ engagement: value.engagement === v ? null : v })
+              }
+            >
+              {v}
+            </FilterPillButton>
+          ))}
         </div>
-      )}
+      </div>
     </div>
   );
 
@@ -2529,16 +2871,244 @@ function FilterSidebar({
 /*  Page                                                                      */
 /* -------------------------------------------------------------------------- */
 export default function AlumniJobFeed({ onReport, conversations = [] }) {
-  const { jobs, loading, error, reload } = usePosts();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sort, setSort] = useState("relevant");
-
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const isMobile = useMediaQuery("(max-width: 1023px)");
+  const isMobile = useMediaQuery("(max-width: 767px)");
   const [filters, setFilters] = useState(EMPTY_FILTERS); // applied
   const [draft, setDraft] = useState(EMPTY_FILTERS); // mobile, until Apply
+  const [draftSort, setDraftSort] = useState("relevant"); // mobile, until Apply
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const serverParams = useMemo(() => {
+    const params = {
+      mode: sort === "recent" ? "latest" : "recommended",
+      sort,
+    };
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+    if (filters.referralOnly) params.referralOnly = "true";
+    if (filters.freshersOnly) params.freshersOnly = "true";
+    if (filters.remoteOnly) params.remoteOnly = "true";
+    if (filters.domains.size > 0) params.domains = Array.from(filters.domains).join(",");
+    if (filters.batch) params.batch = filters.batch;
+    if (filters.comps.size > 0) params.comps = Array.from(filters.comps).join(",");
+    if (filters.location) params.location = filters.location;
+    if (filters.engagement) params.engagement = filters.engagement;
+    if (filters.experience) params.experience = filters.experience;
+    return params;
+  }, [debouncedSearch, sort, filters]);
+
+  const { jobs, setJobs, loading, loadingMore, hasMore, loadMore, error, reload } =
+    usePosts(serverParams);
+  const [loadedConversations, setLoadedConversations] = useState([]);
+  const loadMoreRef = useRef(null);
+  const handledHashRef = useRef("");
+  const pauseLoadMoreRef = useRef(false);
+
+  useEffect(() => {
+    if (conversations.length > 0 || !getToken()) return;
+    const me = getUser();
+    const myId = me?.id || me?._id;
+    fetchConversations("all")
+      .then((res) => {
+        const mapped = (res?.conversations || [])
+          .filter((c) => c.status !== "REJECTED" && c.status !== "BLOCKED")
+          .map((c) => {
+            const other =
+              (c.participants || []).find((p) => (p._id || p.id) !== myId) ||
+              c.participants?.[0] ||
+              {};
+            return {
+              id: c._id,
+              receiverId: other._id || other.id,
+              name: other.displayName || other.name || other.email || "User",
+              avatar: other.profilePic || "",
+              role: other.role || "",
+              lastMessageAt: c.lastMessageAt || c.updatedAt,
+            };
+          })
+          .filter((c) => c.receiverId);
+        setLoadedConversations(mapped);
+      })
+      .catch(() => {});
+  }, [conversations.length]);
+
+  const effectiveConversations =
+    conversations.length > 0 ? conversations : loadedConversations;
+
+  useEffect(() => {
+    if (loading) return;
+    const hash = location.hash;
+    if (!hash || !hash.startsWith("#job-")) {
+      handledHashRef.current = "";
+      return;
+    }
+    if (handledHashRef.current === hash) return;
+    handledHashRef.current = hash;
+
+    const targetId = hash.slice(5);
+    pauseLoadMoreRef.current = true;
+
+    const finishScroll = () => {
+      // Clear #job- hash so future searches/reloads do not re-trigger scroll or reset search
+      navigate(`${location.pathname}${location.search}`, { replace: true });
+      const enableLoadMore = () => {
+        pauseLoadMoreRef.current = false;
+      };
+      // Only re-enable infinite scroll once the user scrolls or after layout settles
+      setTimeout(() => {
+        window.addEventListener("wheel", enableLoadMore, { once: true, passive: true });
+        window.addEventListener("touchmove", enableLoadMore, { once: true, passive: true });
+      }, 400);
+    };
+
+    const scrollToTarget = () => {
+      const el = document.getElementById(`job-${targetId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        finishScroll();
+        return true;
+      }
+      return false;
+    };
+
+    // Pin target post to the top of the feed so images/loadMore above never shift it
+    const existingIdx = jobs.findIndex((j) => String(j.id) === String(targetId));
+    if (existingIdx > 0) {
+      setJobs((prev) => {
+        const idx = prev.findIndex((j) => String(j.id) === String(targetId));
+        if (idx <= 0) return prev;
+        const target = prev[idx];
+        return [target, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+      });
+      setTimeout(() => {
+        if (!scrollToTarget()) finishScroll();
+      }, 80);
+      return;
+    }
+
+    if (scrollToTarget()) return;
+
+    api
+      .get(`/posts/${encodeURIComponent(targetId)}`)
+      .then((res) => {
+        const list = res.data?.post ? [res.data.post] : [];
+        const mapped = list.map(mapPostToJob);
+        setJobs((prev) => {
+          const seen = new Set(prev.map((j) => j.id));
+          const missing = mapped.filter((j) => !seen.has(j.id));
+          return missing.length > 0 ? [...missing, ...prev] : prev;
+        });
+        setTimeout(() => {
+          if (!scrollToTarget()) finishScroll();
+        }, 120);
+      })
+      .catch(() => {
+        finishScroll();
+      });
+  }, [loading, jobs, setJobs, location.hash, location.pathname, location.search, navigate]);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingMore && !pauseLoadMoreRef.current) {
+          loadMore();
+        }
+      },
+      { rootMargin: "250px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadMore]);
   const { showToast, Toast } = useToast();
+
+  // Fetch real logged-in user profile for the left Profile Overview card
+  const sessionUser = getUser();
+  const currentRole = String(
+    getRole() ||
+      sessionUser?.role ||
+      sessionUser?.userRole ||
+      sessionUser?.user_role ||
+      ""
+  )
+    .trim()
+    .toUpperCase();
+  const basePath =
+    currentRole === "ADMIN"
+      ? "/admin"
+      : currentRole === "ALUMNI"
+        ? "/alumni"
+        : "/student";
+
+  const [profileData, setProfileData] = useState(sessionUser || null);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await api.get("/general/profile");
+        const data = res?.data?.data || res?.data?.profile;
+        if (active && res?.data?.success && data) {
+          setProfileData(data);
+        }
+      } catch {
+        // Fallback gracefully to sessionUser if offline or unauthenticated
+      } finally {
+        if (active) setProfileLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const profileName =
+    profileData?.fullName ||
+    profileData?.displayName ||
+    profileData?.name ||
+    profileData?.username ||
+    "Member";
+  const profileAvatar = absUrl(
+    profileData?.profilePic ||
+      profileData?.profilePhoto ||
+      profileData?.avatar
+  );
+  const profileHeadline =
+    profileData?.designation && profileData?.company
+      ? `${profileData.designation} at ${profileData.company}`
+      : profileData?.designation ||
+        profileData?.jobTitle ||
+        (currentRole === "ADMIN"
+          ? "Administrator"
+          : currentRole === "ALUMNI"
+            ? "Alumni Member"
+            : "Student");
+  const profileDepartment = profileData?.department || "";
+  const profileBatch = profileData?.batch || "";
+  const profileCollege = profileData?.collegeName || "";
+  const profileLocation =
+    profileData?.workLocation ||
+    [profileData?.city, profileData?.state].filter(Boolean).join(", ");
+  const isVerified =
+    Boolean(profileData?.verified) || profileData?.status === "APPROVED";
+  const myId = String(profileData?.userId || profileData?.id || profileData?._id || "");
+  const myPostsCount = useMemo(
+    () =>
+      myId
+        ? jobs.filter((j) => String(j.alumni?.id || "") === myId).length
+        : 0,
+    [jobs, myId]
+  );
 
   const openFilters = () => {
     if (filtersOpen) {
@@ -2546,14 +3116,22 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
       return;
     }
     setDraft(filters);
+    setDraftSort(sort);
     setFiltersOpen(true);
   };
   const applyFilters = () => {
     setFilters(draft);
+    if (isMobile) setSort(draftSort);
     setFiltersOpen(false);
   };
-  const resetPanel = () =>
-    isMobile ? setDraft(EMPTY_FILTERS()) : setFilters(EMPTY_FILTERS());
+  const resetPanel = () => {
+    if (isMobile) {
+      setDraft(EMPTY_FILTERS());
+      setDraftSort("relevant");
+    } else {
+      setFilters(EMPTY_FILTERS());
+    }
+  };
 
   const visibleJobs = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -2562,23 +3140,42 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
         !q ||
         job.company?.toLowerCase().includes(q) ||
         job.role?.toLowerCase().includes(q) ||
+        job.alumni?.name?.toLowerCase().includes(q) ||
+        job.description?.toLowerCase().includes(q) ||
         job.skills?.some((s) => s.toLowerCase().includes(q));
+      const jobDomain = (job.domain || "").toLowerCase();
+      const jobLoc = (job.location || "").toLowerCase();
+      const jobEng = (engagementLabel(job) || "").toLowerCase();
+      const jobComp = isStipend(job) ? "Stipend / Internship" : compensationTier(job);
+      const jobExpText = `${job.experience || ""} ${job.eligibility || ""} ${job.description || ""}`.toLowerCase();
+      const matchesExp =
+        !filters.experience ||
+        (filters.experience.startsWith("Fresher") && (job.freshers || /0\s*-\s*1|fresher|entry/i.test(jobExpText))) ||
+        (filters.experience.startsWith("Junior") && /1\s*-\s*3|2\+|junior/i.test(jobExpText)) ||
+        (filters.experience.startsWith("Mid") && /3\s*-\s*5|mid/i.test(jobExpText)) ||
+        (filters.experience.startsWith("Senior") && /5\+|senior|lead|staff/i.test(jobExpText));
+
       return (
         matchesSearch &&
         (!filters.referralOnly || isReferralJob(job)) &&
+        (!filters.freshersOnly || Boolean(job.freshers)) &&
+        (!filters.remoteOnly || Boolean(job.remote) || jobLoc.includes("remote")) &&
         (filters.domains.size === 0 ||
-          (job.domain && filters.domains.has(job.domain))) &&
-        (!filters.batch || extractBatch(job) === filters.batch) &&
-        (filters.comps.size === 0 ||
-          filters.comps.has(compensationTier(job))) &&
-        (!filters.location || job.location === filters.location) &&
-        (!filters.engagement || engagementLabel(job) === filters.engagement)
+          [...filters.domains].some((d) => jobDomain.includes(d.toLowerCase()))) &&
+        (!filters.batch || (extractBatch(job) || "").includes(filters.batch)) &&
+        (filters.comps.size === 0 || (jobComp && filters.comps.has(jobComp))) &&
+        (!filters.location || jobLoc.includes(filters.location.toLowerCase())) &&
+        (!filters.engagement || jobEng === filters.engagement.toLowerCase()) &&
+        matchesExp
       );
     });
 
     if (sort === "relevant")
-      list = [...list].sort(
-        (a, b) => relevanceScore(b, q) - relevanceScore(a, q),
+      list = [...list].sort((a, b) =>
+        q
+          ? relevanceScore(b, q) - relevanceScore(a, q)
+          : (b.recommendationScore || 0) - (a.recommendationScore || 0) ||
+            relevanceScore(b, q) - relevanceScore(a, q),
       );
     if (sort === "recent")
       list = [...list].sort((a, b) => b.createdTs - a.createdTs);
@@ -2598,26 +3195,184 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
   return (
     <div className={styles.page}>
       <FontStyles />
-      {/* <TopHeader /> */}
       <main className={styles.main}>
-  <StatsBanner jobs={jobs} />
+        <div className={styles.container}>
+          <div className={styles.homeTwoCol}>
+            {/* LEFT COLUMN: Profile Overview Card */}
+            <aside className={styles.leftProfileCol}>
+              {profileLoading ? (
+                <div className={styles.profileOverviewCard} style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }} role="status" aria-label="Loading profile sidebar">
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <SkeletonCircle size={60} />
+                    <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <SkeletonBox width="70%" height={15} />
+                      <SkeletonBox width="48%" height={11} />
+                    </div>
+                  </div>
+                  <SkeletonBox width="100%" height={1} />
+                  <SkeletonBox width="88%" height={13} />
+                  <SkeletonBox width="74%" height={13} />
+                  <SkeletonBox width="82%" height={13} />
+                  <SkeletonBox width="64%" height={13} />
+                  <SkeletonBox width="100%" height={38} radius={12} />
+                </div>
+              ) : (
+              <div className={styles.profileOverviewCard}>
+                <div className={styles.profileOverviewBody}>
+                  <div
+                    className={styles.profileTopRow}
+                    onClick={() => navigate(`${basePath}/profile`)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        navigate(`${basePath}/profile`);
+                      }
+                    }}
+                  >
+                    <div className={styles.profileAvatarWrap}>
+                      {profileAvatar ? (
+                        <img
+                          src={profileAvatar}
+                          alt={profileName}
+                          className={styles.profileOverviewAvatar}
+                        />
+                      ) : (
+                        <div className={styles.profileOverviewFallback}>
+                          {initials(profileName)}
+                        </div>
+                      )}
+                      {isVerified && (
+                        <span
+                          className={styles.profileVerifiedDot}
+                          title="Verified Member"
+                        >
+                          <Icon name="verified" className={styles.icon12} />
+                        </span>
+                      )}
+                    </div>
 
-  <div className={styles.container}>
-    <div className={styles.contentGrid}>
-            {filtersOpen && (
-              <FilterSidebar
-                jobs={jobs}
-                value={isMobile ? draft : filters}
-                onChange={isMobile ? setDraft : setFilters}
-                onReset={resetPanel}
-                onClose={() => setFiltersOpen(false)}
-                onApply={applyFilters}
-                isMobile={isMobile}
-              />
-            )}
+                    <div className={styles.profileIdentity}>
+                      <h2 className={styles.profileOverviewName}>
+                        {profileName}
+                      </h2>
+                      {profileBatch && (
+                        <p className={styles.profileBatchText}>
+                          Batch {profileBatch}
+                        </p>
+                      )}
+                    </div>
+                  </div>
 
-            <div className={styles.mainCol}>
-              <div style={!filtersOpen ? NARROW_STYLE : undefined}>
+                  <div className={styles.profileImportantDetails}>
+                    {profileHeadline && (
+                      <div className={styles.profileDetailRow}>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Briefcase size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Role</span>
+                          <strong>{profileHeadline}</strong>
+                        </div>
+                      </div>
+                    )}
+                    {profileDepartment && (
+                      <div className={styles.profileDetailRow}>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <GraduationCap size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Department</span>
+                          <strong>{profileDepartment}</strong>
+                        </div>
+                      </div>
+                    )}
+                    {profileData?.email && (
+                      <div className={styles.profileDetailRow}>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Mail size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Email</span>
+                          <strong>{profileData.email}</strong>
+                        </div>
+                      </div>
+                    )}
+                    {profileData?.mobileNumber && (
+                      <div className={styles.profileDetailRow}>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Phone size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Phone</span>
+                          <strong>{profileData.mobileNumber}</strong>
+                        </div>
+                      </div>
+                    )}
+                    {profileLocation && (
+                      <div className={styles.profileDetailRow}>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <MapPin size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>Location</span>
+                          <strong>{profileLocation}</strong>
+                        </div>
+                      </div>
+                    )}
+                    {profileCollege && (
+                      <div className={styles.profileDetailRow}>
+                        <span className={styles.profileDetailIcon} aria-hidden="true">
+                          <Building2 size={14} />
+                        </span>
+                        <div className={styles.profileDetailText}>
+                          <span>College</span>
+                          <strong>{profileCollege}</strong>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {myPostsCount > 0 && (
+                    <div className={styles.profileStatsBox}>
+                      <div className={styles.profileStatRow}>
+                        <span>Your Posts</span>
+                        <strong>{myPostsCount}</strong>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className={styles.viewProfileBtn}
+                    onClick={() => navigate(`${basePath}/profile`)}
+                  >
+                    View Profile
+                  </button>
+                </div>
+              </div>
+              )}
+
+            </aside>
+
+            {/* RIGHT COLUMN: Controls + Posts Feed */}
+            <div className={styles.rightFeedCol}>
+
+              {filtersOpen && isMobile && (
+                <FilterSidebar
+                  jobs={jobs}
+                  value={draft}
+                  onChange={setDraft}
+                  sortValue={draftSort}
+                  onSortChange={setDraftSort}
+                  onReset={resetPanel}
+                  onClose={() => setFiltersOpen(false)}
+                  onApply={applyFilters}
+                  isMobile={true}
+                />
+              )}
+
+              <div className={styles.stickyControls}>
                 <Controls
                   search={search}
                   setSearch={setSearch}
@@ -2625,7 +3380,22 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
                   setSort={setSort}
                   onOpenFilters={openFilters}
                   activeCount={countActive(filters)}
+                  isMobile={isMobile}
                 />
+
+                {filtersOpen && !isMobile && (
+                  <div className={styles.floatingFilterBox}>
+                    <FilterSidebar
+                      jobs={jobs}
+                      value={filters}
+                      onChange={setFilters}
+                      onReset={resetPanel}
+                      onClose={() => setFiltersOpen(false)}
+                      onApply={applyFilters}
+                      isMobile={false}
+                    />
+                  </div>
+                )}
               </div>
 
               {loading ? (
@@ -2635,19 +3405,24 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
               ) : visibleJobs.length === 0 ? (
                 <EmptyState onReset={resetFilters} />
               ) : (
-                <div
-                  className={styles.jobList}
-                  style={!filtersOpen ? NARROW_STYLE : undefined}
-                >
+                <div className={styles.jobList}>
                   {visibleJobs.map((job) => (
-                    <JobCard
-                      key={job.id}
-                      job={job}
-                      conversations={conversations}
-                      onReport={onReport}
-                      showToast={showToast}
-                    />
+                    <div key={job.id} data-post-id={job.id}>
+                      <JobCard
+                        job={job}
+                        conversations={effectiveConversations}
+                        onReport={onReport}
+                        showToast={showToast}
+                      />
+                    </div>
                   ))}
+                  {hasMore && (
+                    <InfiniteScrollLoader
+                      ref={loadMoreRef}
+                      loading={loadingMore}
+                      label="Loading more posts..."
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -2661,3 +3436,5 @@ export default function AlumniJobFeed({ onReport, conversations = [] }) {
     </div>
   );
 }
+
+export { FontStyles, JobCard, mapPostToJob, usePosts, useToast, absUrl, initials };

@@ -1,16 +1,9 @@
 import express from "express";
-import {
-  getLandingPageData,
-  seedLandingData,
-} from "../../controllers/landing/landing.controller.js";
+import { getLandingPageData } from "../../controllers/landing/landing.controller.js";
 
 const router = express.Router();
 
-// Public landing page aggregate data
+// Public landing page aggregate data (protected with minimal showcase fields & cache)
 router.get("/", getLandingPageData);
-
-// Endpoint to seed sample data into MongoDB
-router.post("/seed", seedLandingData);
-router.get("/seed", seedLandingData);
 
 export default router;
