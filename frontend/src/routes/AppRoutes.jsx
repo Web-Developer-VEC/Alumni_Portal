@@ -110,6 +110,22 @@ function RouteTitleUpdater() {
     }, [pathname, hash]);
 
     useEffect(() => {
+        const ROUTE_DESCRIPTIONS = {
+            "/": "VEC Connect is the official Velammal Engineering College Alumni Portal connecting alumni, students, mentorship, careers, and campus events.",
+            "/login": "Sign in to VEC Connect — Velammal Engineering College Alumni Portal.",
+            "/register": "Join the Velammal Engineering College Alumni Network on VEC Connect.",
+            "/feedback": "Share your feedback with the VEC Connect Alumni Portal team.",
+        };
+
+        const canonicalUrl = `https://vecconnect.duckdns.org${pathname === "/" ? "/" : pathname}`;
+        const canonicalEl = document.querySelector('link[rel="canonical"]');
+        if (canonicalEl) canonicalEl.setAttribute("href", canonicalUrl);
+
+        const descEl = document.querySelector('meta[name="description"]');
+        if (descEl && ROUTE_DESCRIPTIONS[pathname]) {
+            descEl.setAttribute("content", ROUTE_DESCRIPTIONS[pathname]);
+        }
+
         if (ROUTE_TITLES[pathname]) {
             document.title = ROUTE_TITLES[pathname];
             return;

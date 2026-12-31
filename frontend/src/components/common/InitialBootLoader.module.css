@@ -28,9 +28,26 @@
 .dustDot {
   position: absolute;
   border-radius: 50%;
-  background: radial-gradient(circle, #ffd54f 0%, #f5b301 70%, transparent 100%);
-  box-shadow: 0 0 8px rgba(245, 179, 1, 0.55);
-  animation: dustRise 3.6s ease-in-out infinite;
+}
+
+.dustDotYellow {
+  background: #f5b301;
+  animation: bubbleFloatA 4.2s ease-in-out infinite;
+}
+
+.dustDotBrown {
+  background: #7a3b12;
+  animation: bubbleFloatB 4.8s ease-in-out infinite;
+}
+
+.dustDotDesktop {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .dustDotDesktop {
+    display: block;
+  }
 }
 
 .content {
@@ -182,8 +199,40 @@
   }
 }
 
-@keyframes dustRise {
-  0% { opacity: 0; transform: translateY(45px) scale(0.8); }
-  50% { opacity: 0.85; transform: translateY(0) scale(1.1); }
-  100% { opacity: 0; transform: translateY(-85px) scale(0.85); }
+@keyframes bubbleFloatA {
+  0% {
+    opacity: 0;
+    transform: translate(0, 36px) scale(0.75);
+  }
+  25% {
+    opacity: 0.85;
+    transform: translate(14px, 6px) scale(1.1);
+  }
+  65% {
+    opacity: 0.75;
+    transform: translate(-12px, -44px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(8px, -88px) scale(0.8);
+  }
+}
+
+@keyframes bubbleFloatB {
+  0% {
+    opacity: 0;
+    transform: translate(0, 40px) scale(0.8);
+  }
+  30% {
+    opacity: 0.8;
+    transform: translate(-14px, 4px) scale(1.12);
+  }
+  68% {
+    opacity: 0.7;
+    transform: translate(12px, -40px) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-8px, -84px) scale(0.82);
+  }
 }

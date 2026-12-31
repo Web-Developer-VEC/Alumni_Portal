@@ -36,6 +36,16 @@ import { getLandingData, getCachedLandingData } from "../../api/landing";
 import { SkeletonBox } from "../../components/common/Skeleton";
 import { getToken, getRole, getUser } from "../../api/session";
 import {
+  AnimatedTrophyIcon,
+  AnimatedCommunityIcon,
+  AnimatedGradCapIcon,
+  AnimatedCalendarIcon,
+  AnimatedSparkBulbIcon,
+  AnimatedLaptopIcon,
+  AnimatedMicroscopeIcon,
+  AnimatedMedalIcon,
+} from "../../components/common/AnimatedStatIcons";
+import {
   Users,
   GraduationCap,
   Calendar,
@@ -50,6 +60,8 @@ import {
   Medal,
   MapPin,
   MessageCircle,
+  Images,
+  Home,
   PlayCircle,
   Apple,
   Briefcase,
@@ -424,7 +436,7 @@ function RevealHeading({
    COMPONENT: Stat
 ========================================================= */
 
-function Stat({ target, suffix, label }) {
+function Stat({ target, suffix, label, icon: Icon }) {
   const [ref, visible] = useReveal(0.4);
 
   const value = useCountUp(target, visible);
@@ -434,12 +446,237 @@ function Stat({ target, suffix, label }) {
       ref={ref}
       className={s(`stat-item reveal ${visible ? "is-visible" : ""}`)}
     >
+      {Icon && (
+        <div className={s("stat-icon-wrap")} aria-hidden="true">
+          <Icon size={54} />
+        </div>
+      )}
+
       <strong className={s("stat-number")}>
         {value}
         {suffix}
       </strong>
 
       <span>{label}</span>
+    </div>
+  );
+}
+
+function PhoneMockupPreview({ stats, alumniItems }) {
+  const [tab, setTab] = useState("home");
+  const [applied, setApplied] = useState(false);
+  const [rsvped, setRsvped] = useState(false);
+
+  const sampleAlumni = (alumniItems && alumniItems.length > 0
+    ? alumniItems.slice(0, 3)
+    : [
+        { name: "VASANTHA RAJA S", batch: "Batch of 2022", role: "Frontend Developer" },
+        { name: "SAMUEL STEPHEN L", batch: "Batch of 2022", role: "Team Lead" },
+        { name: "SIDDHARTH R", batch: "Batch of 2023", role: "Data Analyst" },
+      ]);
+
+  return (
+    <div className={s("phone-frame")}>
+      {/* Titanium hardware side buttons */}
+      <span className={s("phone-btn-left-1")} aria-hidden="true" />
+      <span className={s("phone-btn-left-2")} aria-hidden="true" />
+      <span className={s("phone-btn-right")} aria-hidden="true" />
+
+      {/* Dynamic Island with camera lens */}
+      <div className={s("phone-notch")} aria-hidden="true">
+        <span className={s("phone-camera-lens")} />
+      </div>
+
+      <div className={s("phone-screen")}>
+        {/* Top App Bar */}
+        <div className={s("phone-app-topbar")}>
+          <div className={s("phone-app-brand")}>
+            <img src={vecLogo} alt="VEC" />
+            <span>VEC CONNECT</span>
+          </div>
+          <div className={s("phone-app-avatar")}>
+            <span>V</span>
+            <i />
+          </div>
+        </div>
+
+        {/* Interactive Tab Content */}
+        {tab === "home" && (
+          <>
+            <div className={s("phone-app-search-row")}>
+              <span className={s("phone-app-search")}>Search jobs, alumni...</span>
+              <span className={s("phone-app-filter")}>Filters</span>
+            </div>
+
+            <div className={s("phone-feed-card")}>
+              <div className={s("phone-feed-head")}>
+                <span className={s("phone-feed-avatar")}>S</span>
+                <div>
+                  <strong>VEC Alumni</strong>
+                  <small>Software Engineer • Batch 2022</small>
+                </div>
+              </div>
+              <div className={s("phone-feed-role")}>
+                <Briefcase size={13} />
+                <span>Full Stack Developer</span>
+              </div>
+              <div className={s("phone-feed-tags")}>
+                <span>React</span>
+                <span>Node.js</span>
+                <span>Referral</span>
+              </div>
+              <button
+                type="button"
+                className={s(`phone-feed-cta ${applied ? "phone-cta-done" : ""}`)}
+                onClick={() => setApplied((v) => !v)}
+              >
+                {applied ? "Applied ✓" : "Apply Now →"}
+              </button>
+            </div>
+
+            <div className={s("phone-stat-row")}>
+              <div>
+                <strong>
+                  {stats.alumniCount ?? 0}
+                  {stats.alumniSuffix || "+"}
+                </strong>
+                <small>Verified Alumni</small>
+              </div>
+              <div>
+                <strong>{stats.eventsCount ?? 0}+</strong>
+                <small>Campus Events</small>
+              </div>
+            </div>
+
+            <div className={s("phone-feature-pills")}>
+              <button type="button" onClick={() => setTab("gallery")}>
+                <Images size={11} /> Gallery
+              </button>
+              <button type="button" onClick={() => setTab("alumni")}>
+                <GraduationCap size={11} /> Mentorship
+              </button>
+            </div>
+
+            <div className={s("phone-event-card")}>
+              <div className={s("phone-event-date")}>
+                <strong>24</strong>
+                <small>JAN</small>
+              </div>
+              <div className={s("phone-event-info")}>
+                <strong>Annual Alumni Meet</strong>
+                <small>VEC Main Auditorium • 10:00 AM</small>
+              </div>
+              <button
+                type="button"
+                className={s("phone-event-rsvp")}
+                onClick={() => setTab("events")}
+              >
+                View
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === "alumni" && (
+          <div className={s("phone-subview")}>
+            <div className={s("phone-subview-title")}>Alumni Directory</div>
+            {sampleAlumni.map((person, idx) => (
+              <div key={idx} className={s("phone-mini-row")}>
+                <span className={s("phone-feed-avatar")}>
+                  {(person.name || "V").charAt(0)}
+                </span>
+                <div className={s("phone-mini-info")}>
+                  <strong>{person.name}</strong>
+                  <small>{person.role || person.batch}</small>
+                </div>
+                <span className={s("phone-mini-pill")}>Connect</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "events" && (
+          <div className={s("phone-subview")}>
+            <div className={s("phone-subview-title")}>Upcoming Events</div>
+            <div className={s("phone-event-card")}>
+              <div className={s("phone-event-date")}>
+                <strong>24</strong>
+                <small>JAN</small>
+              </div>
+              <div className={s("phone-event-info")}>
+                <strong>Annual Alumni Meet</strong>
+                <small>Main Auditorium • 10:00 AM</small>
+              </div>
+              <button
+                type="button"
+                className={s("phone-event-rsvp")}
+                onClick={() => setRsvped((v) => !v)}
+              >
+                {rsvped ? "Joined ✓" : "RSVP"}
+              </button>
+            </div>
+            <div className={s("phone-event-card")}>
+              <div className={s("phone-event-date")}>
+                <strong>08</strong>
+                <small>FEB</small>
+              </div>
+              <div className={s("phone-event-info")}>
+                <strong>Tech Career Summit</strong>
+                <small>Placement Cell • 2:00 PM</small>
+              </div>
+              <span className={s("phone-mini-pill")}>Open</span>
+            </div>
+          </div>
+        )}
+
+        {tab === "gallery" && (
+          <div className={s("phone-subview")}>
+            <div className={s("phone-subview-title")}>Campus Gallery</div>
+            <div className={s("phone-gallery-grid")}>
+              <div className={s("phone-gallery-tile")}><span>Convocation</span></div>
+              <div className={s("phone-gallery-tile")}><span>Alumni Meet</span></div>
+              <div className={s("phone-gallery-tile")}><span>Tech Fest</span></div>
+              <div className={s("phone-gallery-tile")}><span>Campus</span></div>
+            </div>
+          </div>
+        )}
+
+        {/* Interactive Maroon Bottom Nav */}
+        <div className={s("phone-bottom-nav")}>
+          <button
+            type="button"
+            className={s(tab === "home" ? "phone-nav-active" : "")}
+            onClick={() => setTab("home")}
+          >
+            <Home size={11} />
+            Home
+          </button>
+          <button
+            type="button"
+            className={s(tab === "alumni" ? "phone-nav-active" : "")}
+            onClick={() => setTab("alumni")}
+          >
+            <Users size={11} />
+            Alumni
+          </button>
+          <button
+            type="button"
+            className={s(tab === "events" ? "phone-nav-active" : "")}
+            onClick={() => setTab("events")}
+          >
+            <Calendar size={11} />
+            Events
+          </button>
+          <button
+            type="button"
+            className={s(tab === "gallery" ? "phone-nav-active" : "")}
+            onClick={() => setTab("gallery")}
+          >
+            <Images size={11} />
+            Gallery
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1196,14 +1433,36 @@ function LandingPage() {
         />
 
         <div className={s("hero-particles")} aria-hidden="true">
-          {Array.from({
-            length: 14,
-          }).map((_, i) => (
+          {[
+            { left: "6%", top: "18%", size: 5, delay: "-1.2s", dur: "7.5s" },
+            { left: "14%", top: "74%", size: 4, delay: "-3.4s", dur: "8.8s" },
+            { left: "21%", top: "36%", size: 6, delay: "-0.7s", dur: "9.2s" },
+            { left: "28%", top: "82%", size: 3, delay: "-4.8s", dur: "7.8s" },
+            { left: "34%", top: "22%", size: 5, delay: "-2.1s", dur: "8.4s" },
+            { left: "41%", top: "64%", size: 4, delay: "-5.5s", dur: "9.6s" },
+            { left: "47%", top: "14%", size: 6, delay: "-1.9s", dur: "8.0s" },
+            { left: "53%", top: "78%", size: 4, delay: "-3.9s", dur: "7.4s" },
+            { left: "59%", top: "31%", size: 5, delay: "-0.4s", dur: "9.0s" },
+            { left: "66%", top: "86%", size: 6, delay: "-4.2s", dur: "8.2s" },
+            { left: "72%", top: "19%", size: 4, delay: "-2.7s", dur: "7.6s" },
+            { left: "79%", top: "58%", size: 5, delay: "-5.1s", dur: "8.9s" },
+            { left: "85%", top: "27%", size: 3, delay: "-1.5s", dur: "7.2s" },
+            { left: "91%", top: "71%", size: 6, delay: "-3.1s", dur: "9.4s" },
+            { left: "95%", top: "42%", size: 4, delay: "-4.6s", dur: "8.1s" },
+            { left: "11%", top: "52%", size: 3, delay: "-2.3s", dur: "7.9s" },
+            { left: "63%", top: "47%", size: 4, delay: "-0.9s", dur: "8.6s" },
+            { left: "76%", top: "81%", size: 5, delay: "-3.6s", dur: "7.7s" },
+          ].map((p, i) => (
             <span
               key={i}
               className={s("particle")}
               style={{
-                "--i": i,
+                left: p.left,
+                top: p.top,
+                width: `${p.size}px`,
+                height: `${p.size}px`,
+                animationDelay: p.delay,
+                animationDuration: p.dur,
               }}
             />
           ))}
@@ -1577,24 +1836,28 @@ function LandingPage() {
             target={stats.yearsOfExcellence ?? Math.max(1, new Date().getFullYear() - 1995)}
             suffix="+"
             label="YEARS OF EXCELLENCE"
+            icon={AnimatedTrophyIcon}
           />
 
           <Stat
             target={stats.alumniCount ?? 0}
             suffix={stats.alumniSuffix || "+"}
             label="ALUMNI COMMUNITY"
+            icon={AnimatedCommunityIcon}
           />
 
           <Stat
             target={stats.departmentsCount ?? 15}
             suffix="+"
             label="DEPARTMENTS & PROGRAMMES"
+            icon={AnimatedGradCapIcon}
           />
 
           <Stat
             target={stats.eventsCount ?? 0}
             suffix="+"
             label="ALUMNI EVENTS"
+            icon={AnimatedCalendarIcon}
           />
         </div>
       </section>
@@ -1860,7 +2123,12 @@ function LandingPage() {
 
         {/* Full-width scrolling track */}
         <div className={s("events-marquee-outer")}>
-          <div className={s("events-marquee-track")}>
+          <div
+            className={s("events-marquee-track")}
+            style={{
+              animationDuration: `${Math.max(45, displayEvents.length * 7)}s`,
+            }}
+          >
             {displayEvents.map((ev, i) => (
               <EventCard key={`ev-${i}-${ev.id || i}`} ev={ev} />
             ))}
@@ -1908,7 +2176,7 @@ function LandingPage() {
           <div className={s("achievement-grid")}>
             <Reveal className={s("achievement-card")}>
               <span>
-                <Trophy size={30} />
+                <AnimatedTrophyIcon size={34} />
               </span>
               <strong>Entrepreneurs</strong>
               <small>Building businesses</small>
@@ -1916,7 +2184,7 @@ function LandingPage() {
 
             <Reveal className={s("achievement-card")} delay={80}>
               <span>
-                <Rocket size={30} />
+                <AnimatedSparkBulbIcon size={34} />
               </span>
               <strong>Startup Founders</strong>
               <small>Creating new ideas</small>
@@ -1924,7 +2192,7 @@ function LandingPage() {
 
             <Reveal className={s("achievement-card")} delay={160}>
               <span>
-                <Laptop size={30} />
+                <AnimatedLaptopIcon size={34} />
               </span>
               <strong>Technology Leaders</strong>
               <small>Driving innovation</small>
@@ -1932,7 +2200,7 @@ function LandingPage() {
 
             <Reveal className={s("achievement-card")} delay={240}>
               <span>
-                <Microscope size={30} />
+                <AnimatedMicroscopeIcon size={34} />
               </span>
               <strong>Researchers</strong>
               <small>Expanding knowledge</small>
@@ -1940,7 +2208,7 @@ function LandingPage() {
 
             <Reveal className={s("achievement-card")} delay={320}>
               <span>
-                <GraduationCap size={28} />
+                <AnimatedGradCapIcon size={34} />
               </span>
               <strong>Higher Studies</strong>
               <small>Learning globally</small>
@@ -1948,7 +2216,7 @@ function LandingPage() {
 
             <Reveal className={s("achievement-card")} delay={400}>
               <span>
-                <Medal size={30} />
+                <AnimatedMedalIcon size={34} />
               </span>
               <strong>Public Service</strong>
               <small>Serving society</small>
@@ -2010,52 +2278,7 @@ function LandingPage() {
           </Reveal>
 
           <Reveal className={s("phone-mockup")} delay={150}>
-            <div className={s("phone-frame")}>
-              <div className={s("phone-notch")}></div>
-
-              <div className={s("phone-screen")}>
-                <div className={s("phone-header")}>
-                  VEC
-                  <span>●</span>
-                </div>
-
-                <div className={s("phone-welcome")}>
-                  <small>WELCOME BACK</small>
-
-                  <strong>Alumni Network</strong>
-                </div>
-
-                <div className={s("phone-stat-row")}>
-                  <div>
-                    <strong>
-                      {stats.alumniCount ?? 0}
-                      {stats.alumniSuffix || "+"}
-                    </strong>
-                    <small>Alumni</small>
-                  </div>
-
-                  <div>
-                    <strong>{stats.eventsCount ?? 0}+</strong>
-                    <small>Events</small>
-                  </div>
-                </div>
-
-                <div className={s("phone-card")}>
-                  <Users size={16} />
-                  <span>Find Alumni</span>→
-                </div>
-
-                <div className={s("phone-card")}>
-                  <Briefcase size={16} />
-                  <span>Career Opportunities</span>→
-                </div>
-
-                <div className={s("phone-card")}>
-                  <GraduationCap size={16} />
-                  <span>Find a Mentor</span>→
-                </div>
-              </div>
-            </div>
+            <PhoneMockupPreview stats={stats} alumniItems={heroAlumni} />
           </Reveal>
         </div>
       </section>

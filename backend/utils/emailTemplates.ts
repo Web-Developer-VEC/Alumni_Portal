@@ -340,8 +340,7 @@ export const getOtpEmailTemplate = (otp: string) => {
 
 
         <p>
-          You are receiving this email because a registration request was initiated for this email address. 
-          Please use the One-Time Password (OTP) below to complete your registration.
+          Please enter this 6 digit OTP to continue on VEC Connect :
         </p>
 
 
@@ -350,12 +349,10 @@ export const getOtpEmailTemplate = (otp: string) => {
         <div class="otp-box">
 
           <div class="otp-title">
-            Your Verification Code
+            One-Time Password
           </div>
 
-          <p class="otp-code">
-            ${otp}
-          </p>
+          <p class="otp-code">${otp}</p>
 
         </div>
 
@@ -365,7 +362,7 @@ export const getOtpEmailTemplate = (otp: string) => {
         <div class="info-box">
 
           <p>
-            <strong>Note:</strong> This OTP is valid for 5 minutes. If you did not request this verification, 
+            <strong>Note:</strong> The OTP will expire in 5 minutes. If you did not request this verification,
             please ignore this email.
           </p>
 

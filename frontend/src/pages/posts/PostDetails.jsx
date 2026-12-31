@@ -1826,7 +1826,7 @@ function JobCard({ job, conversations, onReport, onDeletePost, showToast }) {
                 <span className={styles.batchTag}>{job.alumni.batch}</span>
               )}
               {job.postedAgo && (
-                <span className={styles.postedAgo}>· {job.postedAgo}</span>
+                <span className={styles.postedAgo}>{job.postedAgo}</span>
               )}
             </div>
             <div className={styles.authorWork}>{[...new Set([job.alumni.designation, job.alumni.company, job.alumni.role].filter(Boolean))].join(" · ")}</div>

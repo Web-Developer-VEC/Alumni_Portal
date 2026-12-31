@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Allow: /login
+Allow: /register
+Allow: /feedback
+Disallow: /admin/
+Disallow: /student/
+Disallow: /alumni/
+
+Sitemap: https://vecconnect.duckdns.org/sitemap.xml

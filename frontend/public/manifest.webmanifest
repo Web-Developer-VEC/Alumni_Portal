@@ -1,0 +1,21 @@
+{
+  "name": "VEC Connect — Velammal Engineering College Alumni Portal",
+  "short_name": "VEC Connect",
+  "description": "Official Velammal Engineering College Alumni Network — Learn. Connect. Grow.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#800000",
+  "icons": [
+    {
+      "src": "/vec-logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/vec-logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
