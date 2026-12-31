@@ -1,19 +1,42 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import { createServer } from "http";
 import express, { type Request, type Response } from "express";
 import cors from "cors";
 import connectDB from "./config/db.js";
 import { getAllowedOrigins } from "./config/cors.js";
+import {
+  getSessionSecret,
+  isProduction,
+  validateSecurityEnv,
+} from "./config/env.js";
 import { initSocket } from "./config/socket.js";
 
 import passport from "./config/passport.js";
 import session from "express-session";
 import router from "./routes/index.routes.js";
+import {
+  helmetMiddleware,
+  mongoHealthHandler,
+  requireMongoHealth,
+  nosqlInjectionMiddleware,
+  sqlInjectionMiddleware,
+  xmlInjectionMiddleware,
+  globalRateLimiter,
+} from "./middleware/security/index.js";
+
+// Fail fast if required security secrets are missing or too weak
+validateSecurityEnv();
 
 // Connect to MongoDB
 connectDB();
 
 const app = express();
+
+// Trust first reverse proxy (Nginx, Render, etc.) for secure cookies & rate limiting
+app.set("trust proxy", 1);
+
+// Security headers (Helmet)
+app.use(helmetMiddleware);
 
 app.use(
   cors({
@@ -21,10 +44,18 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json());
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Explicit request body size limits
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+
+// Input injection protection (NoSQL, SQL, XML/XXE)
+app.use(nosqlInjectionMiddleware);
+app.use(sqlInjectionMiddleware);
+app.use(xmlInjectionMiddleware);
+
+// Global API rate limiter
+app.use("/api", globalRateLimiter);
 
 // Simple API HIT LOGGER
 app.use((req, res, next) => {
@@ -38,18 +69,14 @@ app.use((req, res, next) => {
   next();
 });
 
-// API ROUTES BELOW
-// app.use("/api/profile", profileRoutes);
-// app.use("/api/auth", authRoutes);
-
 app.use(
   session({
-    secret: process.env.SESSION_SECRET || "alumni_portal_secret_key",
+    secret: getSessionSecret(),
     resave: false,
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: false,
+      secure: isProduction(),
       sameSite: "lax",
       maxAge: 1000 * 60 * 60 * 24, // 24 hours
     },
@@ -59,8 +86,12 @@ app.use(
 app.use(passport.initialize());
 app.use(passport.session());
 
+// MongoDB health check endpoints (must stay outside requireMongoHealth)
+app.get("/health/mongo", mongoHealthHandler);
+app.get("/api/health/mongo", mongoHealthHandler);
+
 // Routes
-app.use("/api", router);
+app.use("/api", requireMongoHealth, router);
 
 app.get("/", (req: Request, res: Response) => {
   res.json({

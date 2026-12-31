@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import User from "../models/User.js";
 import { getAllowedOrigins } from "./cors.js";
+import { getJwtSecret } from "./env.js";
 
 interface SocketJwtPayload {
   id: string;
@@ -46,7 +47,7 @@ export const initSocket = (httpServer: HttpServer): SocketIOServer => {
     try {
       const decoded = jwt.verify(
         token,
-        process.env.JWT_SECRET || "alumni_portal_jwt_secret"
+        getJwtSecret()
       ) as SocketJwtPayload;
       if (!mongoose.isValidObjectId(decoded.id)) { next(new Error("Invalid account")); return; }
       const user = await User.findById(decoded.id).select("role isActive").lean();

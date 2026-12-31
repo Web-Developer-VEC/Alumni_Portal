@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { getJwtSecret } from "../config/env.js";
 import { Types } from "mongoose";
 import User, { type IUser } from "../models/User.js";
 import alumniprofile from "../models/alumniprofile.js";
@@ -89,7 +90,7 @@ export const extractOptionalUserId = (authHeader?: string): string | undefined =
   try {
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || "alumni_portal_jwt_secret"
+      getJwtSecret()
     ) as { id?: string };
     return decoded?.id && Types.ObjectId.isValid(decoded.id)
       ? decoded.id

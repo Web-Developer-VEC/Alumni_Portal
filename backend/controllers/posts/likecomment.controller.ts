@@ -1,6 +1,7 @@
 import { type Request, type Response } from "express";
 import { Types, type HydratedDocument } from "mongoose";
 import jwt from "jsonwebtoken";
+import { getJwtSecret } from "../../config/env.js";
 
 import Post from "../../models/post.js";
 import User, { type IUser } from "../../models/User.js";
@@ -41,7 +42,7 @@ const resolveUser = async (
     try {
       const decoded = jwt.verify(
         bearerToken,
-        process.env.JWT_SECRET || "alumni_portal_jwt_secret"
+        getJwtSecret()
       ) as { id?: string; email?: string };
       const user = decoded.id
         ? await User.findById(decoded.id)

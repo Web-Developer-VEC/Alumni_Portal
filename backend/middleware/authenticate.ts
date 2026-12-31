@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import User from "../models/User.js";
+import { getJwtSecret } from "../config/env.js";
 
 interface JwtPayload { id: string; displayName?: string; email?: string; photo?: string; }
 
@@ -12,7 +13,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
   if (!token) { res.status(401).json({ message: "No token provided" }); return; }
   let decoded: JwtPayload;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET || "alumni_portal_jwt_secret") as JwtPayload;
+    decoded = jwt.verify(token, getJwtSecret()) as JwtPayload;
   } catch {
     res.status(401).json({ message: "Invalid or expired token" }); return;
   }
@@ -27,4 +28,18 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
   } catch {
     res.status(500).json({ message: "Unable to verify account access" });
   }
+};
+
+export const requireAdmin = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  void authenticate(req, res, () => {
+    if ((req.user as { role?: string } | undefined)?.role !== "ADMIN") {
+      res.status(403).json({ success: false, message: "Admin access required" });
+      return;
+    }
+    next();
+  });
 };

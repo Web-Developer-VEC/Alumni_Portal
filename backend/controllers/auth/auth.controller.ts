@@ -1,42 +1,137 @@
+import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 import User from "../../models/User.js";
 import Profile from "../../models/alumniprofile.js";
+import RefreshToken from "../../models/RefreshToken.js";
 import Otp from "../../service/Otp.js";
 import { sendEmail } from "../../service/sendEmail.js";
 import { getOtpEmailTemplate } from "../../utils/emailTemplates.js";
-import jwt from "jsonwebtoken";
 import { signResubmissionToken } from "./resubmission.controller.js";
+import {
+  getClearRefreshCookieOptions,
+  getJwtRefreshSecret,
+  getJwtSecret,
+  getRefreshCookieOptions,
+  getRegistrationSecret,
+} from "../../config/env.js";
 
-// Generate a random 6-digit OTP
-const generateOTP = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const BCRYPT_ROUNDS = 12;
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const hashTokenId = (value: string): string =>
+  crypto.createHash("sha256").update(value).digest("hex");
+
+const generateOTP = (): string =>
+  crypto.randomInt(100000, 1000000).toString();
+
+const digestOtp = (email: string, code: string): string =>
+  crypto
+    .createHmac("sha256", getJwtSecret())
+    .update(`${email}:${code}`)
+    .digest("hex");
+
+const signRegistrationToken = (email: string): string =>
+  jwt.sign(
+    { email, purpose: "registration-set-password" },
+    getRegistrationSecret(),
+    { expiresIn: "10m" }
+  );
+
+const isPasswordStrong = (password: string): boolean =>
+  password.length >= 8 &&
+  password.length <= 128 &&
+  /[A-Za-z]/.test(password) &&
+  /\d/.test(password);
+
+const parseRefreshCookie = (req: Request): string | undefined => {
+  const cookieHeader = req.headers.cookie || "";
+  const cookieMatch = cookieHeader
+    .split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith("refreshToken="));
+  return cookieMatch
+    ? decodeURIComponent(cookieMatch.split("=").slice(1).join("="))
+    : undefined;
+};
+
+const isAndroidClient = (req: Request): boolean =>
+  req.get("X-Client-Platform")?.toLowerCase() === "android" ||
+  req.body?.platform === "android";
+
+export const issueRefreshTokenRecord = async (payload: {
+  id: string;
+  role: string;
+  email: string;
+}): Promise<{ refreshToken: string; jtiHash: string }> => {
+  const jti = crypto.randomUUID();
+  const jtiHash = hashTokenId(jti);
+  const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
+
+  await RefreshToken.create({
+    userId: payload.id,
+    jtiHash,
+    expiresAt,
+  });
+
+  const refreshToken = jwt.sign(
+    { id: payload.id, role: payload.role, email: payload.email, jti },
+    getJwtRefreshSecret(),
+    { expiresIn: "30d" }
+  );
+
+  return { refreshToken, jtiHash };
 };
 
 export const sendOTP = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email } = req.body;
-
-    if (!email) {
+    const rawEmail = req.body?.email;
+    if (typeof rawEmail !== "string" || !rawEmail.trim()) {
       res.status(400).json({ message: "Email is required" });
       return;
     }
 
-    const formattedEmail = email.toLowerCase().trim();
+    const formattedEmail = rawEmail.toLowerCase().trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formattedEmail)) {
+      res.status(400).json({ message: "Enter a valid email address" });
+      return;
+    }
 
-    // Always send OTP first so approval/rejection status is only revealed after email verification.
+    const now = new Date();
+    const existingOtp = await Otp.findOne({ email: formattedEmail }).lean();
+    if (
+      existingOtp?.sentAt &&
+      now.getTime() - new Date(existingOtp.sentAt).getTime() <
+        OTP_RESEND_COOLDOWN_MS
+    ) {
+      res.status(429).json({
+        message: "Please wait one minute before requesting another OTP.",
+      });
+      return;
+    }
+
     const otpCode = generateOTP();
+    const otpHash = digestOtp(formattedEmail, otpCode);
 
-    // Remove any existing OTP for this email
-    await Otp.deleteMany({
-      $or: [{ email: formattedEmail }, { email: email.trim() }],
-    });
+    await Otp.findOneAndUpdate(
+      { email: formattedEmail },
+      {
+        $set: {
+          email: formattedEmail,
+          otp: otpHash,
+          attempts: 0,
+          sentAt: now,
+          expiresAt: new Date(now.getTime() + OTP_TTL_MS),
+          createdAt: now,
+        },
+      },
+      { upsert: true, returnDocument: "after" }
+    );
 
-    // Save new OTP
-    const newOtp = new Otp({ email: formattedEmail, otp: otpCode });
-    await newOtp.save();
-
-    // Send Email
     const emailHtml = getOtpEmailTemplate(otpCode);
     const emailSent = await sendEmail(
       formattedEmail,
@@ -47,6 +142,7 @@ export const sendOTP = async (req: Request, res: Response): Promise<void> => {
     if (emailSent) {
       res.status(200).json({ message: "OTP sent successfully" });
     } else {
+      await Otp.deleteOne({ email: formattedEmail, sentAt: now });
       res.status(500).json({ message: "Failed to send OTP email" });
     }
   } catch (error) {
@@ -57,44 +153,66 @@ export const sendOTP = async (req: Request, res: Response): Promise<void> => {
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, otp } = req.body;
+    const rawEmail = req.body?.email;
+    const rawOtp = req.body?.otp;
 
-    if (!email || !otp) {
+    if (typeof rawEmail !== "string" || typeof rawOtp !== "string") {
       res.status(400).json({ message: "Email and OTP are required" });
       return;
     }
 
-    const formattedEmail = email.toLowerCase().trim();
+    const formattedEmail = rawEmail.toLowerCase().trim();
+    const otp = rawOtp.trim();
 
-    // Verify OTP
-    const otpRecord = await Otp.findOne({
-      $or: [{ email: formattedEmail }, { email: email.trim() }],
-      otp,
-    });
+    if (!/^\d{6}$/.test(otp)) {
+      res.status(400).json({ message: "Invalid or expired OTP" });
+      return;
+    }
+
+    const otpRecord = await Otp.findOneAndUpdate(
+      {
+        email: formattedEmail,
+        expiresAt: { $gt: new Date() },
+        attempts: { $lt: OTP_MAX_ATTEMPTS },
+      },
+      { $inc: { attempts: 1 } },
+      { returnDocument: "after" }
+    );
 
     if (!otpRecord) {
       res.status(400).json({ message: "Invalid or expired OTP" });
       return;
     }
 
-    await Otp.deleteMany({
-      $or: [{ email: formattedEmail }, { email: email.trim() }],
-    });
+    const expected = Buffer.from(digestOtp(formattedEmail, otp));
+    const stored = Buffer.from(otpRecord.otp);
+    if (
+      expected.length !== stored.length ||
+      !crypto.timingSafeEqual(expected, stored)
+    ) {
+      res.status(400).json({ message: "Invalid or expired OTP" });
+      return;
+    }
 
-    // After email OTP is verified, inspect account approval status
-    const existingUser = await User.findOne({
-      $or: [{ email: formattedEmail }, { email: email.trim() }],
-    }).lean();
+    const consumed = await Otp.deleteOne({
+      _id: otpRecord._id,
+      otp: otpRecord.otp,
+    });
+    if (!consumed.deletedCount) {
+      res.status(400).json({ message: "OTP already used" });
+      return;
+    }
+
+    const existingUser = await User.findOne({ email: formattedEmail }).lean();
 
     if (existingUser) {
-      const profile = await Profile.findOne({
-        $or: [{ email: formattedEmail }, { email: email.trim() }],
-      }).lean();
-      const firstName = String(
-        profile?.fullName || existingUser.displayName || existingUser.name || ""
-      )
-        .trim()
-        .split(/\s+/)[0] || "";
+      const profile = await Profile.findOne({ email: formattedEmail }).lean();
+      const firstName =
+        String(
+          profile?.fullName || existingUser.displayName || existingUser.name || ""
+        )
+          .trim()
+          .split(/\s+/)[0] || "";
       const referenceId = existingUser._id.toString();
 
       if (existingUser.status === "APPROVED") {
@@ -126,6 +244,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         return;
       }
 
+      const registrationToken = signRegistrationToken(formattedEmail);
       res.status(200).json({
         verified: true,
         existUser: true,
@@ -133,12 +252,19 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         email: formattedEmail,
         referenceId,
         firstName,
+        registrationToken,
         message: "OTP verified successfully",
       });
       return;
     }
 
-    res.status(200).json({ verified: true, existUser: false, message: "OTP verified successfully" });
+    const registrationToken = signRegistrationToken(formattedEmail);
+    res.status(200).json({
+      verified: true,
+      existUser: false,
+      registrationToken,
+      message: "OTP verified successfully",
+    });
   } catch (error) {
     console.error("register (verifyOTP) Error:", error);
     res.status(500).json({ message: "Internal server error" });
@@ -147,23 +273,60 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
 export const setPassword = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, password } = req.body;
+    const rawEmail = req.body?.email;
+    const password = req.body?.password;
+    const registrationToken =
+      req.get("X-Registration-Token") || req.body?.registrationToken;
 
-    if (!email || !password) {
+    if (typeof rawEmail !== "string" || typeof password !== "string") {
       res.status(400).json({ message: "Email and password are required" });
       return;
     }
 
-    const formattedEmail = email.toLowerCase().trim();
+    if (typeof registrationToken !== "string" || !registrationToken.trim()) {
+      res.status(401).json({
+        message: "Email verification required before setting a password.",
+      });
+      return;
+    }
 
-    // Hash password
-    const salt = await bcrypt.genSalt(10);
+    const formattedEmail = rawEmail.toLowerCase().trim();
+
+    let tokenPayload: { email?: string; purpose?: string };
+    try {
+      tokenPayload = jwt.verify(
+        registrationToken.trim(),
+        getRegistrationSecret()
+      ) as { email?: string; purpose?: string };
+    } catch {
+      res.status(401).json({
+        message: "Verification expired or invalid. Please verify OTP again.",
+      });
+      return;
+    }
+
+    if (
+      tokenPayload.purpose !== "registration-set-password" ||
+      tokenPayload.email !== formattedEmail
+    ) {
+      res.status(403).json({
+        message: "Verification token does not match this email address.",
+      });
+      return;
+    }
+
+    if (!isPasswordStrong(password)) {
+      res.status(400).json({
+        message:
+          "Password must be 8-128 characters long and include at least one letter and one number.",
+      });
+      return;
+    }
+
+    const salt = await bcrypt.genSalt(BCRYPT_ROUNDS);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    // Check if user already exists
-    const existingUser = await User.findOne({
-      $or: [{ email: formattedEmail }, { email: email.trim() }],
-    });
+    const existingUser = await User.findOne({ email: formattedEmail });
 
     if (existingUser) {
       if (existingUser.status === "APPROVED") {
@@ -175,11 +338,9 @@ export const setPassword = async (req: Request, res: Response): Promise<void> =>
         return;
       }
 
-      // If user is in PENDING status, update password
       existingUser.password = hashedPassword;
       await existingUser.save();
     } else {
-      // Create User
       const newUser = new User({
         email: formattedEmail,
         password: hashedPassword,
@@ -189,27 +350,28 @@ export const setPassword = async (req: Request, res: Response): Promise<void> =>
       await newUser.save();
     }
 
-    // Delete OTP after successful registration
-    await Otp.deleteMany({
-      $or: [{ email: formattedEmail }, { email: email.trim() }],
-    });
+    await Otp.deleteMany({ email: formattedEmail });
 
-    res.status(201).json({ message: "Password set and user registered successfully" });
+    res
+      .status(201)
+      .json({ message: "Password set and user registered successfully" });
   } catch (error) {
     console.error("setPassword Error:", error);
     res.status(500).json({ message: "Internal server error" });
   }
 };
 
-export const login = async (
-  req: Request,
-  res: Response,
-): Promise<void> => {
+export const login = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { usernameOrEmail, password } = req.body;
+    const rawIdentifier = req.body?.usernameOrEmail;
+    const password = req.body?.password;
 
-    // Validate input
-    if (!usernameOrEmail || !password) {
+    if (
+      typeof rawIdentifier !== "string" ||
+      !rawIdentifier.trim() ||
+      typeof password !== "string" ||
+      !password
+    ) {
       res.status(400).json({
         success: false,
         message: "Username/email and password are required.",
@@ -217,27 +379,30 @@ export const login = async (
       return;
     }
 
-    // Find user by username OR email
+    const normalized = rawIdentifier.toLowerCase().trim();
+
     const user = await User.findOne({
-      $or: [
-        {
-          username: usernameOrEmail.toLowerCase(),
-        },
-        {
-          email: usernameOrEmail.toLowerCase(),
-        },
-      ],
+      $or: [{ username: normalized }, { email: normalized }],
     });
 
-    if (!user) {
+    if (!user || !user.password) {
       res.status(401).json({
         success: false,
-        message: "Email or username not found.",
+        message: "Invalid credentials.",
       });
       return;
     }
 
-    // Check account
+    const passwordMatch = await bcrypt.compare(password, user.password);
+
+    if (!passwordMatch) {
+      res.status(401).json({
+        success: false,
+        message: "Invalid credentials.",
+      });
+      return;
+    }
+
     if (user.isActive === false) {
       res.status(403).json({
         success: false,
@@ -247,14 +412,12 @@ export const login = async (
       return;
     }
 
-    // Check approval status for non-admin accounts
     if (
       user.role !== "ADMIN" &&
       (user.status === "PENDING" || user.status === "REJECTED")
     ) {
-      const firstName = String(user.displayName || user.name || "")
-        .trim()
-        .split(/\s+/)[0] || "";
+      const firstName =
+        String(user.displayName || user.name || "").trim().split(/\s+/)[0] || "";
       res.status(403).json({
         success: false,
         status: user.status,
@@ -270,21 +433,6 @@ export const login = async (
       return;
     }
 
-    // Check password
-    const passwordMatch = await bcrypt.compare(
-      password,
-      user.password,
-    );
-
-    if (!passwordMatch) {
-      res.status(401).json({
-        success: false,
-        message: "Invalid password.",
-      });
-      return;
-    }
-
-    // Create JWT
     const payload = {
       id: user._id.toString(),
       displayName: user.displayName,
@@ -293,30 +441,16 @@ export const login = async (
       role: user.role,
     };
 
-    const jwtSecret = process.env.JWT_SECRET || "alumni_portal_jwt_secret";
-    const refreshSecret =
-      process.env.JWT_REFRESH_SECRET || `${jwtSecret}_refresh`;
-
-    const token = jwt.sign(payload, jwtSecret, {
-      expiresIn: "1h",
+    const token = jwt.sign(payload, getJwtSecret(), { expiresIn: "1h" });
+    const { refreshToken } = await issueRefreshTokenRecord({
+      id: payload.id,
+      role: payload.role,
+      email: payload.email,
     });
 
-    const refreshToken = jwt.sign(
-      { id: payload.id, role: payload.role, email: payload.email },
-      refreshSecret,
-      { expiresIn: "30d" },
-    );
+    res.cookie("refreshToken", refreshToken, getRefreshCookieOptions());
 
-    res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: false,
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-    });
-
-    // Existing session
     req.session.token = token;
-
     req.session.user = {
       id: payload.id,
       displayName: payload.displayName,
@@ -324,12 +458,10 @@ export const login = async (
       role: payload.role,
     };
 
-    // Success
-    res.status(200).json({
+    const responseBody: Record<string, unknown> = {
       success: true,
       message: "Login successful.",
       token,
-      refreshToken,
       user: {
         id: payload.id,
         displayName: payload.displayName,
@@ -337,10 +469,16 @@ export const login = async (
         email: payload.email,
         role: payload.role,
       },
-    });
+    };
+
+    // Only include refreshToken in JSON for native mobile clients; web uses HttpOnly cookies.
+    if (isAndroidClient(req)) {
+      responseBody.refreshToken = refreshToken;
+    }
+
+    res.status(200).json(responseBody);
   } catch (error) {
     console.error("Login error:", error);
-
     res.status(500).json({
       success: false,
       message: "An unexpected error occurred during login.",
@@ -350,38 +488,49 @@ export const login = async (
 
 export const refreshAccessToken = async (
   req: Request,
-  res: Response,
+  res: Response
 ): Promise<void> => {
   try {
-    const cookieHeader = req.headers.cookie || "";
-    const cookieMatch = cookieHeader
-      .split(";")
-      .map((c) => c.trim())
-      .find((c) => c.startsWith("refreshToken="));
-    const cookieToken = cookieMatch
-      ? decodeURIComponent(cookieMatch.split("=").slice(1).join("="))
-      : undefined;
-
-    const incomingRefresh = req.body?.refreshToken || cookieToken;
+    const cookieToken = parseRefreshCookie(req);
+    const incomingRefresh = cookieToken || req.body?.refreshToken;
     if (!incomingRefresh || typeof incomingRefresh !== "string") {
       res.status(401).json({ success: false, message: "Refresh token missing" });
       return;
     }
 
-    const jwtSecret = process.env.JWT_SECRET || "alumni_portal_jwt_secret";
-    const refreshSecret =
-      process.env.JWT_REFRESH_SECRET || `${jwtSecret}_refresh`;
-
-    const decoded = jwt.verify(incomingRefresh, refreshSecret) as {
+    const decoded = jwt.verify(incomingRefresh, getJwtRefreshSecret()) as {
       id?: string;
+      jti?: string;
     };
-    if (!decoded?.id) {
+
+    if (!decoded?.id || !decoded?.jti) {
       res.status(401).json({ success: false, message: "Invalid refresh token" });
+      return;
+    }
+
+    const incomingHash = hashTokenId(decoded.jti);
+    const existingRecord = await RefreshToken.findOneAndUpdate(
+      {
+        userId: decoded.id,
+        jtiHash: incomingHash,
+        revokedAt: null,
+        expiresAt: { $gt: new Date() },
+      },
+      { $set: { revokedAt: new Date() } },
+      { returnDocument: "after" }
+    );
+
+    if (!existingRecord) {
+      res.clearCookie("refreshToken", getClearRefreshCookieOptions());
+      res
+        .status(401)
+        .json({ success: false, message: "Refresh token revoked or expired" });
       return;
     }
 
     const user = await User.findById(decoded.id).select("-password");
     if (!user || user.isActive === false) {
+      res.clearCookie("refreshToken", getClearRefreshCookieOptions());
       res.status(401).json({ success: false, message: "Account unavailable" });
       return;
     }
@@ -394,33 +543,57 @@ export const refreshAccessToken = async (
       role: user.role,
     };
 
-    const newAccessToken = jwt.sign(payload, jwtSecret, { expiresIn: "1h" });
-    const newRefreshToken = jwt.sign(
-      { id: payload.id, role: payload.role, email: payload.email },
-      refreshSecret,
-      { expiresIn: "30d" },
-    );
-
-    res.cookie("refreshToken", newRefreshToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: false,
-      maxAge: 30 * 24 * 60 * 60 * 1000,
+    const newAccessToken = jwt.sign(payload, getJwtSecret(), { expiresIn: "1h" });
+    const { refreshToken: newRefreshToken } = await issueRefreshTokenRecord({
+      id: payload.id,
+      role: payload.role,
+      email: payload.email,
     });
 
-    res.status(200).json({
+    res.cookie("refreshToken", newRefreshToken, getRefreshCookieOptions());
+
+    const responseBody: Record<string, unknown> = {
       success: true,
       token: newAccessToken,
-      refreshToken: newRefreshToken,
       user: payload,
-    });
+    };
+    if (isAndroidClient(req)) {
+      responseBody.refreshToken = newRefreshToken;
+    }
+
+    res.status(200).json(responseBody);
   } catch {
-    res.status(401).json({ success: false, message: "Refresh token expired or invalid" });
+    res.clearCookie("refreshToken", getClearRefreshCookieOptions());
+    res
+      .status(401)
+      .json({ success: false, message: "Refresh token expired or invalid" });
   }
 };
 
-export const logoutUser = (req: Request, res: Response): void => {
-  res.clearCookie("refreshToken");
+export const logoutUser = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const incomingRefresh = parseRefreshCookie(req) || req.body?.refreshToken;
+    if (typeof incomingRefresh === "string" && incomingRefresh.trim()) {
+      try {
+        const decoded = jwt.verify(
+          incomingRefresh,
+          getJwtRefreshSecret()
+        ) as { id?: string; jti?: string };
+        if (decoded?.id && decoded?.jti) {
+          await RefreshToken.updateOne(
+            { userId: decoded.id, jtiHash: hashTokenId(decoded.jti) },
+            { $set: { revokedAt: new Date() } }
+          );
+        }
+      } catch {
+        // Token already expired or invalid; still proceed with cookie/session cleanup.
+      }
+    }
+  } catch (error) {
+    console.error("logoutUser revoke error:", error);
+  }
+
+  res.clearCookie("refreshToken", getClearRefreshCookieOptions());
   req.session?.destroy(() => {});
   res.status(200).json({ success: true, message: "Logged out" });
 };

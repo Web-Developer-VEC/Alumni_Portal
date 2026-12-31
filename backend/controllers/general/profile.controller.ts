@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
+import { getJwtSecret } from "../../config/env.js";
 import path from "path";
 import crypto from "crypto";
 import User from "../../models/User.js";
@@ -49,17 +50,10 @@ export const extractTokenFromRequest = (req: Request): string | null => {
  * Decodes the JWT token to retrieve payload data
  */
 export const decodeJwtToken = (token: string): DecodedToken | null => {
-  const secret = process.env.JWT_SECRET || "alumni_portal_jwt_secret";
-
   try {
-    return jwt.verify(token, secret) as DecodedToken;
+    return jwt.verify(token, getJwtSecret()) as DecodedToken;
   } catch {
-    try {
-      // Fallback: decode without verification if signed with another secret or expired
-      return jwt.decode(token) as DecodedToken;
-    } catch {
-      return null;
-    }
+    return null;
   }
 };
 
