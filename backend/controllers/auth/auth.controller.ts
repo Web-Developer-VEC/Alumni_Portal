@@ -40,7 +40,7 @@ export const sendOTP = async (req: Request, res: Response): Promise<void> => {
     const emailHtml = getOtpEmailTemplate(otpCode);
     const emailSent = await sendEmail(
       formattedEmail,
-      "Alumni Portal Registration OTP",
+      `${otpCode} is your VEC Connect OTP`,
       emailHtml
     );
 

@@ -3,6 +3,7 @@ import { GalleryGridSkeleton } from "../../components/common/Skeleton";
 import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
 import { resolveMediaUrl } from "../../utils/mediaUrl";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
     X,
     ChevronLeft,
@@ -816,7 +817,7 @@ const Gallery = () => {
             )}
 
             {/* ALBUM MODAL */}
-            {selectedAlbum && (
+            {selectedAlbum && createPortal(
                 <div
                     className={styles["album-overlay"]}
                     onClick={closeAlbum}
@@ -981,13 +982,14 @@ const Gallery = () => {
                                 </div>
                             )}
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
 
             {/* FULL PHOTO VIEWER */}
             {selectedAlbum &&
                 photoIndex !== null &&
-                selectedAlbum.photos[photoIndex] && (
+                selectedAlbum.photos[photoIndex] && createPortal(
                     <div
                         className={styles["photo-viewer"]}
                         onClick={closePhoto}
@@ -1027,11 +1029,12 @@ const Gallery = () => {
                                 <ChevronRight size={28} />
                             </button>
                         )}
-                    </div>
+                    </div>,
+                    document.body
                 )}
 
             {/* NEW GALLERY MODAL */}
-            {showAddGallery && (
+            {showAddGallery && createPortal(
                 <div
                     className={styles["add-gallery-overlay"]}
                     onClick={closeAddGallery}
@@ -1143,7 +1146,8 @@ const Gallery = () => {
                             </button>
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

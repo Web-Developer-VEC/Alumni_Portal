@@ -11,12 +11,9 @@ import InitialBootLoader from "./components/common/InitialBootLoader";
 function App() {
     const [booted, setBooted] = useState(false);
 
-    if (!booted) {
-        return <InitialBootLoader onComplete={() => setBooted(true)} />;
-    }
-
     return (
         <>
+            {!booted && <InitialBootLoader onComplete={() => setBooted(true)} />}
             <BrowserNotificationListener />
             <AppUpdateModal />
             <AdminReportAlert />
