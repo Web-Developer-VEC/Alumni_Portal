@@ -213,6 +213,7 @@ export default function Register() {
   const [submitted, setSubmitted] = useState(() => location.state?.registrationStatus || null);
   const [verifiedResubmission, setVerifiedResubmission] = useState(null);
   const [resubmissionToken, setResubmissionToken] = useState("");
+  const [registrationToken, setRegistrationToken] = useState("");
   const [rejectedApplication, setRejectedApplication] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -536,6 +537,10 @@ export default function Register() {
         return;
       }
 
+      if (data.registrationToken) {
+        setRegistrationToken(data.registrationToken);
+      }
+
       // After email OTP is verified, show approval status if already registered
       if (data.status === "APPROVED") {
         setExistingUser(null);
@@ -749,10 +754,11 @@ export default function Register() {
     if (
       password.length < 8 ||
       !/[A-Z]/.test(password) ||
+      !/\d/.test(password) ||
       !/[^A-Za-z0-9]/.test(password)
     ) {
       setError(
-        "Password must contain 8 characters, one capital letter, and one special character."
+        "Password must be at least 8 characters and include a capital letter, a number, and a special character."
       );
       return;
     }
@@ -762,24 +768,32 @@ export default function Register() {
       return;
     }
 
+    if (!registrationToken) {
+      setError("Email verification expired. Please verify your OTP again.");
+      return;
+    }
+
     try {
       const response = await fetch(`${API_BASE_URL}/api/auth/set-password`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Registration-Token": registrationToken,
+        },
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           password,
+          registrationToken,
         }),
       });
 
       const data = await response.json();
 
-      console.log("SET PASSWORD RESPONSE:", data);
-
       if (!response.ok) {
         throw new Error(data.message || "Failed to set password.");
       }
 
+      setRegistrationToken("");
       setResumeMode(false);
       setContinueRegistration(false);
       setExistingUser(null);
@@ -799,6 +813,7 @@ export default function Register() {
     localStorage.removeItem(STORAGE_KEY);
     clearMessages();
     setSubmitted(null);
+    setRegistrationToken("");
     setOtpSent(false);
     setStep(1);
     setEmail("");

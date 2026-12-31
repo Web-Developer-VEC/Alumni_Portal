@@ -5,8 +5,9 @@ import User from "../../models/User.js";
 import Profile from "../../models/alumniprofile.js";
 import Challenge from "../../models/RegistrationChallenge.js";
 import { sendEmail } from "../../service/sendEmail.js";
+import { getResubmissionSecret } from "../../config/env.js";
 
-const secret = () => (process.env.JWT_SECRET || "alumni_portal_jwt_secret") + "_registration_resubmission";
+const secret = () => getResubmissionSecret();
 const digest = (email: string, code: string) => createHmac("sha256", secret()).update(email + ":" + code).digest("hex");
 const emailFrom = (req: Request) => String(req.body?.email || "").trim().toLowerCase();
 

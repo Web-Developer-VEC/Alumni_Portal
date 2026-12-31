@@ -21,6 +21,7 @@ import {
 } from "../../controllers/posts/likecomment.controller.js";
 import { reportPost } from "../../controllers/HOD/hodcontent.controller.js";
 import { editPost } from "../../controllers/posts/editPost.controller.js";
+import { validatePostUploads } from "../../middleware/security/index.js";
 const router = express.Router();
 
 // Store files in memory before uploading to S3
@@ -29,7 +30,8 @@ const storage = multer.memoryStorage();
 const upload = multer({
   storage,
   limits: {
-    fileSize: 100 * 1024 * 1024, // 100 MB per file
+    fileSize: 25 * 1024 * 1024, // 25 MB per file
+    files: 10,
   },
 });
 
@@ -37,7 +39,8 @@ const upload = multer({
 router.post(
   "/",
   authenticate,
-  upload.array("files"),
+  upload.array("files", 10),
+  validatePostUploads,
   createPost
 );
 

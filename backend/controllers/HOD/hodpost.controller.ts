@@ -534,4 +534,6 @@ export const deleteHODEvent = async (req: Request, res: Response): Promise<void>
       error: error instanceof Error ? error.message : "Unknown error",
     });
   }
+ 
 };
+

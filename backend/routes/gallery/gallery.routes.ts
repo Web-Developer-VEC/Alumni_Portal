@@ -9,6 +9,8 @@ import {
   deleteGalleryImages,
   addGalleryImages,
 } from "../../controllers/gallery/gallery.controller.js";
+import { requireAdmin } from "../../middleware/authenticate.js";
+import { validateImageUploads } from "../../middleware/security/index.js";
 
 const router = express.Router();
 
@@ -20,23 +22,35 @@ const upload = multer({
   },
 });
 
-// Create a gallery (caption + N images)
-router.post("/", upload.array("photos", 20), uploadGalleryPhotos);
+// Create a gallery (caption + N images) - Admin only
+router.post(
+  "/",
+  requireAdmin,
+  upload.array("photos", 20),
+  validateImageUploads,
+  uploadGalleryPhotos
+);
 
-// List all galleries
+// List all galleries (public read)
 router.get("/", getGalleryPhotos);
 
-// Delete whole galleries  -> body: { galleryIds: [...] }
+// Delete whole galleries -> body: { galleryIds: [...] } - Admin only
 // (must be declared before "/:galleryId" routes)
-router.post("/delete", deleteGalleries);
+router.post("/delete", requireAdmin, deleteGalleries);
 
-// Get one gallery
+// Get one gallery (public read)
 router.get("/:galleryId", getGalleryById);
 
-// Add images to an existing gallery
-router.post("/:galleryId/images", upload.array("photos", 20), addGalleryImages);
+// Add images to an existing gallery - Admin only
+router.post(
+  "/:galleryId/images",
+  requireAdmin,
+  upload.array("photos", 20),
+  validateImageUploads,
+  addGalleryImages
+);
 
-// Delete specific images in a gallery -> body: { imageIds: [...] }
-router.post("/:galleryId/images/delete", deleteGalleryImages);
+// Delete specific images in a gallery -> body: { imageIds: [...] } - Admin only
+router.post("/:galleryId/images/delete", requireAdmin, deleteGalleryImages);
 
 export default router;

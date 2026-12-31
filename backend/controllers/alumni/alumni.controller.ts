@@ -70,6 +70,10 @@ export const completeProfile = async (req: Request, res: Response): Promise<void
       res.status(404).json({ message: "User account not found. Please register first." });
       return; 
     }
+    if (baseUser.role === "STUDENT") {
+      res.status(403).json({ message: "Student accounts are managed by the HOD and cannot self-register as alumni." });
+      return;
+    }
     const resubmissionUser = res.locals.resubmissionUser as { _id: { toString(): string }; email: string } | undefined;
     if (resubmissionUser) {
       if (resubmissionUser._id.toString() !== baseUser._id.toString() || resubmissionUser.email !== email || baseUser.status !== "REJECTED") {
