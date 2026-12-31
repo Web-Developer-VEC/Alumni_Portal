@@ -1,8 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+} from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import "./event.css";
-import api from "../../api/api";
-import { getAllEvents, createEvent } from "../../api/event";
+import { getAllEvents, createEvent, updateEvent, deleteEvent } from "../../api/event";
+import { getAlumniMembers } from "../../api/alumni";
+import CustomSelect from "../../components/common/CustomSelect";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
+import InfiniteScrollLoader from "../../components/common/InfiniteScrollLoader";
 import {
   Calendar,
   Clock,
@@ -31,7 +40,6 @@ import {
   Film,
   Star,
   PlusCircle,
-  Link as LinkIcon,
 } from "lucide-react";
 
 const CATEGORY_LABELS = {
@@ -108,7 +116,7 @@ function isUpcoming(dateValue) {
 }
 
 function getGallery(event) {
-  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean) : [];
+  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean).map(resolveMediaUrl) : [];
 }
 
 function isVideoUrl(url) {
@@ -761,16 +769,22 @@ function useIsAdmin() {
       const user = sessionUser
         ? JSON.parse(sessionUser)
         : localUser
-        ? JSON.parse(localUser)
-        : null;
-      const role = String(
-        user?.role || user?.userRole || user?.user_role || ""
-      )
+          ? JSON.parse(localUser)
+          : null;
+      const role = String(user?.role || user?.userRole || user?.user_role || "")
         .trim()
         .toUpperCase();
-      return role === "ADMIN" || location.pathname.startsWith("/admin");
+      return (
+        role === "ADMIN" ||
+        role === "HOD" ||
+        location.pathname.startsWith("/admin") ||
+        location.pathname.startsWith("/hod")
+      );
     } catch {
-      return location.pathname.startsWith("/admin");
+      return (
+        location.pathname.startsWith("/admin") ||
+        location.pathname.startsWith("/hod")
+      );
     }
   }, [location.pathname]);
 }
@@ -795,9 +809,13 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
     guestSpeakers: "",
   });
 
+  const [guestList, setGuestList] = useState([]);
+  const [guestInput, setGuestInput] = useState("");
+  const [speakerAlumniMap, setSpeakerAlumniMap] = useState({});
+  const [alumniOptions, setAlumniOptions] = useState([]);
+  const [alumniQuery, setAlumniQuery] = useState("");
+  const [loadingAlumni, setLoadingAlumni] = useState(false);
   const [mediaList, setMediaList] = useState([]);
-  const [urlInput, setUrlInput] = useState("");
-  const [showUrlInput, setShowUrlInput] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const fileInputRef = useRef(null);
@@ -829,6 +847,14 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           ? eventToEdit.guestSpeakers.join(", ")
           : "",
       });
+      setGuestList(
+        Array.isArray(eventToEdit.guestSpeakers)
+          ? eventToEdit.guestSpeakers.map((s) => String(s).trim()).filter(Boolean)
+          : []
+      );
+      setGuestInput("");
+      setSpeakerAlumniMap({});
+      setAlumniQuery("");
 
       // Extract all media items from event
       const initialMedia = [];
@@ -889,20 +915,46 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
         capacity: "",
         guestSpeakers: "",
       });
+      setGuestList([]);
+      setGuestInput("");
+      setSpeakerAlumniMap({});
+      setAlumniQuery("");
       setMediaList([]);
     }
     setError("");
-    setUrlInput("");
-    setShowUrlInput(false);
   }, [eventToEdit, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
-    document.body.style.overflow = "hidden";
+    let active = true;
+    setLoadingAlumni(true);
+    getAlumniMembers({ limit: 100 })
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setAlumniOptions(list.filter((a) => a.userId));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingAlumni(false);
+      });
     return () => {
-      document.body.style.overflow = "";
+      active = false;
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -951,8 +1003,12 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
 
     setMediaList((prev) => {
       const combined = [...prev, ...newItems];
-      if (!combined.some((m) => m.isCover) && combined.length > 0) {
-        combined[0].isCover = true;
+      if (combined.length && !combined.some((m) => m.isCover)) {
+        const idx = Math.max(
+          combined.findIndex((m) => m.type === "image"),
+          0,
+        );
+        return combined.map((m, i) => ({ ...m, isCover: i === idx }));
       }
       return combined;
     });
@@ -978,44 +1034,16 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
     if (e) e.stopPropagation();
     setMediaList((prev) => {
       const filtered = prev.filter((_, i) => i !== index);
-      if (filtered.length > 0 && !filtered.some((m) => m.isCover)) {
-        filtered[0].isCover = true;
+      if (filtered.length && !filtered.some((m) => m.isCover)) {
+        const idx = Math.max(
+          filtered.findIndex((m) => m.type === "image"),
+          0,
+        );
+        return filtered.map((m, i) => ({ ...m, isCover: i === idx }));
       }
       return filtered;
     });
   };
-
-  const handleAddUrl = (e) => {
-    if (e) e.preventDefault();
-    const trimmed = urlInput.trim();
-    if (!trimmed) return;
-    if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith("data:")) {
-      setError("Please enter a valid URL starting with http:// or https://");
-      return;
-    }
-
-    const isVid = isVideoUrl(trimmed);
-    const newItem = {
-      id: `url-${Date.now()}-${Math.random()}`,
-      type: isVid ? "video" : "image",
-      url: trimmed,
-      name: isVid ? "Web Video" : "Web Image",
-      isCover: false,
-    };
-
-    setMediaList((prev) => {
-      const combined = [...prev, newItem];
-      if (!combined.some((m) => m.isCover) && combined.length > 0) {
-        combined[0].isCover = true;
-      }
-      return combined;
-    });
-
-    setUrlInput("");
-    setShowUrlInput(false);
-    setError("");
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -1030,12 +1058,17 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
       !formData.organizer.trim()
     ) {
       setError(
-        "Please fill all required fields: Title, Description, Date, Start Time, End Time, Venue, and Organizer."
+        "Please fill all required fields: Title, Description, Date, Start Time, End Time, Venue, and Organizer.",
       );
       return;
     }
 
     setSubmitting(true);
+    const coverItem = mediaList.find((m) => m.isCover) || mediaList[0];
+    if (coverItem?.type === "video") {
+      setError("The cover poster must be an image. Set an image as the cover.");
+      return;
+    }
 
     try {
       const fd = new FormData();
@@ -1055,19 +1088,25 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
       if (formData.capacity) {
         fd.append("capacity", formData.capacity);
       }
-      if (formData.guestSpeakers) {
-        const speakers = formData.guestSpeakers
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        speakers.forEach((s) => fd.append("guestSpeakers[]", s));
+      const pendingGuests = guestInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const speakers = Array.from(new Set([...guestList, ...pendingGuests]));
+      if (speakers.length > 0) {
+        fd.append("guestSpeakers", JSON.stringify(speakers));
+      }
+      const speakerUserIds = Object.keys(speakerAlumniMap).filter((id) =>
+        speakers.includes(speakerAlumniMap[id])
+      );
+      if (speakerUserIds.length > 0) {
+        fd.append("guestSpeakerUserIds", JSON.stringify(speakerUserIds));
       }
 
       // Find cover media file or image file for backend S3 single upload
-      const coverItem = mediaList.find((m) => m.isCover) || mediaList[0];
-      const fileItem = coverItem?.file || mediaList.find((m) => m.file)?.file;
-      if (fileItem) {
-        fd.append("image", fileItem);
+      // only the chosen cover is uploaded; if it's an existing image, send nothing
+      if (coverItem?.file) {
+        fd.append("image", coverItem.file);
       }
 
       // Collect all media items
@@ -1086,13 +1125,7 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
 
       if (eventToEdit) {
         const editId = eventToEdit._id || eventToEdit.id;
-        try {
-          await api.put(`/event/${editId}`, fd, {
-            headers: { "Content-Type": "multipart/form-data" },
-          });
-        } catch (apiErr) {
-          console.warn("PUT /event/:id fallback, updating locally:", apiErr);
-        }
+        await updateEvent(editId, fd);
 
         savedEvent = {
           ...eventToEdit,
@@ -1111,12 +1144,7 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           media: mediaUrls,
           gallery: mediaUrls,
           videos: videoUrls,
-          guestSpeakers: formData.guestSpeakers
-            ? formData.guestSpeakers
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean)
-            : [],
+          guestSpeakers: speakers,
         };
 
         // Cache in localStorage for persistence
@@ -1124,11 +1152,11 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           try {
             localStorage.setItem(
               `event_media_${editId}`,
-              JSON.stringify(mediaPayload)
+              JSON.stringify(mediaPayload),
             );
             localStorage.setItem(
               `event_media_title_${savedEvent.title.trim().toLowerCase()}`,
-              JSON.stringify(mediaPayload)
+              JSON.stringify(mediaPayload),
             );
           } catch (e) {}
         }
@@ -1152,12 +1180,12 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           if (createdId) {
             localStorage.setItem(
               `event_media_${createdId}`,
-              JSON.stringify(mediaPayload)
+              JSON.stringify(mediaPayload),
             );
           }
           localStorage.setItem(
             `event_media_title_${formData.title.trim().toLowerCase()}`,
-            JSON.stringify(mediaPayload)
+            JSON.stringify(mediaPayload),
           );
         } catch (e) {}
 
@@ -1165,7 +1193,7 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
       }
       onClose();
     } catch (err) {
-      console.error("Save event error:", err);
+      console.error("Save event error:", err.response || err);
       const msg =
         err?.response?.data?.message ||
         err?.message ||
@@ -1227,15 +1255,13 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
               {mediaList.length > 0 && (
                 <div className="ev-media-summary-badge">
                   <span>
-                    {mediaList.length} total ({imageCount} photo{imageCount !== 1 ? "s" : ""}, {videoCount} video{videoCount !== 1 ? "s" : ""})
+                    {mediaList.length} total ({imageCount} photo
+                    {imageCount !== 1 ? "s" : ""}, {videoCount} video
+                    {videoCount !== 1 ? "s" : ""})
                   </span>
                 </div>
               )}
             </div>
-
-            <p className="ev-media-instruction-note">
-              Admins can upload multiple images and videos. The starred item (★) is your <strong>Primary Cover</strong>. Users can scroll all media with arrows in Event Details!
-            </p>
 
             <input
               ref={fileInputRef}
@@ -1258,7 +1284,8 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
                     Click to browse & upload multiple images and videos
                   </p>
                   <span className="ev-upload-hint">
-                    Supports JPG, PNG, WEBP, MP4, WEBM (Select multiple files at once)
+                    Supports JPG, PNG, WEBP, MP4, WEBM (Select multiple files at
+                    once)
                   </span>
                   <button
                     type="button"
@@ -1314,7 +1341,8 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
                         <div className="ev-media-badges-group">
                           {item.isCover && (
                             <span className="ev-media-badge-cover">
-                              <Star size={10} fill="currentColor" /> Cover Poster
+                              <Star size={10} fill="currentColor" /> Cover
+                              Poster
                             </span>
                           )}
                           {item.type === "video" && (
@@ -1352,7 +1380,9 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
                       </div>
 
                       <span className="ev-media-item-name" title={item.name}>
-                        {idx + 1}. {item.name || (item.type === "video" ? "Video" : "Photo")}
+                        {idx + 1}.{" "}
+                        {item.name ||
+                          (item.type === "video" ? "Video" : "Photo")}
                       </span>
                     </div>
                   ))}
@@ -1371,39 +1401,6 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
                 </div>
               </div>
             )}
-
-            {/* Quick URL adder row for Web URLs */}
-            <div className="ev-media-extra-bar">
-              <button
-                type="button"
-                className="ev-media-url-toggle-btn"
-                onClick={() => setShowUrlInput(!showUrlInput)}
-              >
-                <LinkIcon size={12} />
-                <span>
-                  {showUrlInput ? "Hide Web URL input" : "+ Add by Web URL (MP4 / Image Link)"}
-                </span>
-              </button>
-
-              {showUrlInput && (
-                <div className="ev-media-url-input-group">
-                  <input
-                    type="url"
-                    placeholder="Paste direct MP4 video URL or image link (https://...)"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    className="ev-form-input ev-media-url-field"
-                  />
-                  <button
-                    type="button"
-                    className="ev-media-url-add-btn"
-                    onClick={handleAddUrl}
-                  >
-                    Add Media
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
 
           {/* TITLE */}
@@ -1426,11 +1423,11 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
           <div className="ev-form-row">
             <div className="ev-form-group">
               <label className="ev-form-label">Category</label>
-              <select
+              <CustomSelect
                 name="category"
-                className="ev-form-select"
                 value={formData.category}
                 onChange={handleChange}
+                aria-label="Event category"
               >
                 <option value="alumni-meet">Alumni Meet</option>
                 <option value="reunion">Reunion</option>
@@ -1440,21 +1437,21 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
                 <option value="networking">Networking</option>
                 <option value="career">Career</option>
                 <option value="other">Other</option>
-              </select>
+              </CustomSelect>
             </div>
 
             <div className="ev-form-group">
               <label className="ev-form-label">Format / Mode</label>
-              <select
+              <CustomSelect
                 name="locationType"
-                className="ev-form-select"
                 value={formData.locationType}
                 onChange={handleChange}
+                aria-label="Event format"
               >
                 <option value="physical">On Campus (Physical)</option>
                 <option value="online">Online (Virtual)</option>
                 <option value="hybrid">Hybrid</option>
-              </select>
+              </CustomSelect>
             </div>
           </div>
 
@@ -1566,20 +1563,314 @@ function EventFormModal({ isOpen, eventToEdit, onClose, onSuccess }) {
             </div>
           </div>
 
-          {/* GUEST SPEAKERS */}
+          {/* GUEST SPEAKERS & GUESTS (MULTIPLE) */}
           <div className="ev-form-group">
-            <label className="ev-form-label">Guest Speakers (Optional)</label>
-            <input
-              type="text"
-              name="guestSpeakers"
-              className="ev-form-input"
-              placeholder="e.g. Dr. K. Ramesh (Director), Ms. S. Priya (VP Tech)"
-              value={formData.guestSpeakers}
-              onChange={handleChange}
-            />
+            <label className="ev-form-label">Guest Speakers &amp; Guests (Optional)</label>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <input
+                type="text"
+                className="ev-form-input"
+                style={{ flex: 1 }}
+                placeholder="e.g. Dr. K. Ramesh (Director) — press Enter or click Add"
+                value={guestInput}
+                onChange={(e) => setGuestInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const items = guestInput
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    if (items.length > 0) {
+                      setGuestList((prev) => Array.from(new Set([...prev, ...items])));
+                      setGuestInput("");
+                    }
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const items = guestInput
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  if (items.length > 0) {
+                    setGuestList((prev) => Array.from(new Set([...prev, ...items])));
+                    setGuestInput("");
+                  }
+                }}
+                style={{
+                  padding: "10px 16px",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: "#800000",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                + Add Guest
+              </button>
+            </div>
+            {guestList.length > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                  marginTop: "10px",
+                }}
+              >
+                {guestList.map((guest, idx) => (
+                  <span
+                    key={`${guest}-${idx}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "5px 11px",
+                      borderRadius: "999px",
+                      background: "#fbf3e4",
+                      border: "1px solid #eadfd5",
+                      color: "#800000",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span>{guest}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${guest}`}
+                      onClick={() => {
+                        const removed = guestList[idx];
+                        setGuestList((prev) => prev.filter((_, i) => i !== idx));
+                        setSpeakerAlumniMap((prev) => {
+                          const next = { ...prev };
+                          Object.keys(next).forEach((uid) => {
+                            if (next[uid] === removed) delete next[uid];
+                          });
+                          return next;
+                        });
+                      }}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "#800000",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        padding: 0,
+                        lineHeight: 1,
+                        fontSize: "14px",
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <span className="ev-form-hint">
-              Separate multiple speaker names with commas.
+              Add one or more guest speakers or chief guests (or paste comma-separated names).
             </span>
+
+            {/* REGISTERED ALUMNI SPEAKER PICKER (NOTIFIES ALUMNI) */}
+            <div
+              style={{
+                marginTop: "12px",
+                padding: "12px",
+                borderRadius: "12px",
+                border: "1px solid #eadfd5",
+                background: "#faf7f3",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  marginBottom: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: "12.5px", fontWeight: 700, color: "#800000" }}>
+                  Add Registered Alumni as Speaker (Notifies Alumni)
+                </span>
+                <span style={{ fontSize: "11px", color: "#7d6f6b" }}>
+                  {Object.keys(speakerAlumniMap).length} selected to notify
+                </span>
+              </div>
+              <input
+                type="text"
+                className="ev-form-input"
+                placeholder="Search alumni by name, company, department, or batch..."
+                value={alumniQuery}
+                onChange={(e) => setAlumniQuery(e.target.value)}
+                style={{ marginBottom: "8px", background: "#ffffff" }}
+              />
+              <div
+                style={{
+                  maxHeight: "150px",
+                  overflowY: "auto",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                }}
+              >
+                {loadingAlumni ? (
+                  <p style={{ fontSize: "12px", color: "#7d6f6b", margin: "6px 0" }}>
+                    Loading alumni...
+                  </p>
+                ) : (
+                  (() => {
+                    const q = alumniQuery.trim().toLowerCase();
+                    const filteredAlumni = alumniOptions.filter((a) => {
+                      if (!q) return true;
+                      return (
+                        String(a.name || a.fullName || "").toLowerCase().includes(q) ||
+                        String(a.company || "").toLowerCase().includes(q) ||
+                        String(a.department || "").toLowerCase().includes(q) ||
+                        String(a.batch || "").toLowerCase().includes(q)
+                      );
+                    });
+                    if (filteredAlumni.length === 0) {
+                      return (
+                        <p style={{ fontSize: "12px", color: "#7d6f6b", margin: "6px 0" }}>
+                          No matching alumni found.
+                        </p>
+                      );
+                    }
+                    return filteredAlumni.slice(0, 20).map((a) => {
+                      const name = String(a.name || a.fullName || "Alumni").trim();
+                      const meta = [a.designation, a.company].filter(Boolean).join(", ");
+                      const label = meta ? `${name} (${meta})` : name;
+                      const avatarUrl = a.profilePhoto || a.profilePic || "";
+                      const initials = name
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() || "")
+                        .join("") || "AL";
+                      const isAdded =
+                        Boolean(speakerAlumniMap[a.userId]) || guestList.includes(label);
+                      return (
+                        <button
+                          type="button"
+                          key={a.id || a.userId}
+                          onClick={() => {
+                            if (isAdded) {
+                              const existingLabel = speakerAlumniMap[a.userId] || label;
+                              setGuestList((prev) =>
+                                prev.filter((item) => item !== existingLabel)
+                              );
+                              setSpeakerAlumniMap((prev) => {
+                                const next = { ...prev };
+                                delete next[a.userId];
+                                return next;
+                              });
+                            } else {
+                              setGuestList((prev) =>
+                                Array.from(new Set([...prev, label]))
+                              );
+                              setSpeakerAlumniMap((prev) => ({
+                                ...prev,
+                                [a.userId]: label,
+                              }));
+                            }
+                          }}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "10px",
+                            padding: "8px 10px",
+                            borderRadius: "10px",
+                            border: isAdded ? "1.5px solid #800000" : "1px solid #eadfd5",
+                            background: isAdded ? "#fbf3e4" : "#ffffff",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                width: "36px",
+                                height: "36px",
+                                borderRadius: "50%",
+                                overflow: "hidden",
+                                flexShrink: 0,
+                                border: "1.5px solid #f5b301",
+                                background: "#800000",
+                                color: "#ffffff",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {avatarUrl ? (
+                                <img
+                                  src={avatarUrl}
+                                  alt={name}
+                                  style={{
+                                    width: "100%",
+                                    height: "100%",
+                                    objectFit: "cover",
+                                    objectPosition: "center top",
+                                    display: "block",
+                                  }}
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = "none";
+                                    if (e.currentTarget.nextSibling) {
+                                      e.currentTarget.nextSibling.style.display = "flex";
+                                    }
+                                  }}
+                                />
+                              ) : null}
+                              <span
+                                style={{
+                                  display: avatarUrl ? "none" : "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: "100%",
+                                  height: "100%",
+                                }}
+                              >
+                                {initials}
+                              </span>
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#2a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {name}
+                              </div>
+                              <div style={{ fontSize: "11px", color: "#7d6f6b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {[a.designation, a.company, a.department, a.batch]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              color: isAdded ? "#800000" : "#5e4c49",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {isAdded ? "Added ✓" : "+ Add Speaker"}
+                          </span>
+                        </button>
+                      );
+                    });
+                  })()
+                )}
+              </div>
+            </div>
           </div>
 
           {/* DESCRIPTION */}
@@ -1733,8 +2024,8 @@ function Events() {
       const list = Array.isArray(data)
         ? data
         : Array.isArray(data?.events)
-        ? data.events
-        : [];
+          ? data.events
+          : [];
 
       // Enhance with any multi-media saved in localStorage by admin
       const enhancedList = list.map((ev) => {
@@ -1745,7 +2036,7 @@ function Events() {
             localStorage.getItem(`event_media_${id}`) ||
             (ev.title &&
               localStorage.getItem(
-                `event_media_title_${ev.title.trim().toLowerCase()}`
+                `event_media_title_${ev.title.trim().toLowerCase()}`,
               ));
           if (cached) {
             localMedia = JSON.parse(cached);
@@ -1754,10 +2045,12 @@ function Events() {
 
         if (Array.isArray(localMedia) && localMedia.length > 0) {
           const urls = localMedia.map((m) =>
-            typeof m === "string" ? m : m.url
+            typeof m === "string" ? m : m.url,
           );
           const vids = localMedia
-            .filter((m) => (typeof m === "object" ? m.type === "video" : isVideoUrl(m)))
+            .filter((m) =>
+              typeof m === "object" ? m.type === "video" : isVideoUrl(m),
+            )
             .map((m) => (typeof m === "string" ? m : m.url));
 
           return {
@@ -1777,7 +2070,7 @@ function Events() {
       setErrorMessage(
         err.response?.data?.message ||
           err.message ||
-          "Failed to load events from the server."
+          "Failed to load events from the server.",
       );
       setStatus("error");
     }
@@ -1787,9 +2080,13 @@ function Events() {
     loadEvents();
   }, []);
 
-  // Listen for ?create=true in URL (e.g. from navbar '+ Events' click)
+  // Listen for ?create=true or ?search=... in URL
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    const searchParam = params.get("search");
+    if (searchParam !== null) {
+      setQuery(searchParam);
+    }
     if (params.get("create") === "true" || params.get("action") === "create") {
       setEventToEdit(null);
       setFormOpen(true);
@@ -1817,15 +2114,28 @@ function Events() {
     setDeleting(true);
 
     try {
-      await api.delete(`/event/${id}`);
-    } catch (err) {
-      console.warn("Delete API returned error / not implemented on backend, updating locally:", err);
-    }
+      await deleteEvent(id);
 
-    setEvents((prev) => prev.filter((ev) => (ev._id || ev.id) !== id));
-    showToast(`"${eventToDelete.title}" has been deleted.`, "success");
-    setEventToDelete(null);
-    setDeleting(false);
+      // clear this browser's cached extra media for the event
+      try {
+        localStorage.removeItem(`event_media_${id}`);
+        localStorage.removeItem(
+          `event_media_title_${(eventToDelete.title || "").trim().toLowerCase()}`,
+        );
+      } catch {}
+
+      setEvents((prev) => prev.filter((ev) => (ev._id || ev.id) !== id));
+      showToast(`"${eventToDelete.title}" has been deleted.`, "success");
+      setEventToDelete(null);
+    } catch (err) {
+      console.error("Delete event error:", err);
+      showToast(
+        err?.response?.data?.message || "Could not delete the event.",
+        "error",
+      );
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleFormSuccess = (_savedEvent, message) => {
@@ -1898,10 +2208,50 @@ function Events() {
     return base;
   }, [events]);
 
+  const EVENTS_PER_PAGE = 9;
+  const [visibleCount, setVisibleCount] = useState(EVENTS_PER_PAGE);
+  const loadMoreRef = useRef(null);
+
+  useEffect(() => {
+    setVisibleCount(EVENTS_PER_PAGE);
+  }, [activeCategory, query]);
+
+  const visibleEvents = useMemo(
+    () => filteredEvents.slice(0, visibleCount),
+    [filteredEvents, visibleCount],
+  );
+  const hasMoreEvents = visibleCount < filteredEvents.length;
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || status !== "ready" || !hasMoreEvents) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => prev + EVENTS_PER_PAGE);
+        }
+      },
+      { rootMargin: "240px" },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [status, hasMoreEvents]);
+
   return (
     <main className="ev-page">
       {/* ---------- FILTER BAR (top of page, scrolls with page) ---------- */}
       <section className="ev-filter-bar">
+          {/* Admin event actions */}
+          {isAdmin && (
+            <div className="ev-container ev-section-admin-bar">
+              <button type="button" className="ev-add-event-btn" onClick={handleOpenCreate}>
+                <Plus size={16}/> New event
+              </button>
+            </div>
+          )}
+
         <div className="ev-container ev-filter-inner">
           <div className="ev-search">
             <Search size={16} />
@@ -1921,26 +2271,6 @@ function Events() {
                 <X size={14} />
               </button>
             )}
-          </div>
-
-          <div className="ev-filter-actions">
-            <button
-              type="button"
-              className={`ev-past-toggle-btn ${activeCategory === "past" ? "is-active" : ""}`}
-              onClick={() =>
-                setActiveCategory(activeCategory === "past" ? "all" : "past")
-              }
-              aria-pressed={activeCategory === "past"}
-              title="Show only past events"
-            >
-              <Clock size={14} />
-              <span>Past Events Only</span>
-              {typeof categoryCounts.past === "number" && (
-                <span className="ev-past-toggle-count">
-                  {categoryCounts.past}
-                </span>
-              )}
-            </button>
           </div>
         </div>
 
@@ -1966,20 +2296,6 @@ function Events() {
       {/* ---------- GRID ---------- */}
       <section className="ev-grid-section">
         <div className="ev-container">
-          {/* Admin action bar placed below event types at top-right corner */}
-          {isAdmin && (
-            <div className="ev-section-admin-bar">
-              <button
-                type="button"
-                className="ev-add-event-btn"
-                onClick={handleOpenCreate}
-                title="Create a new event"
-              >
-                <Plus size={16} strokeWidth={2.4} />
-                <span>+ Events</span>
-              </button>
-            </div>
-          )}
           {status === "loading" && (
             <div className="ev-grid">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -2024,7 +2340,10 @@ function Events() {
               {events.length === 0 ? (
                 <>
                   <h3>No events scheduled yet</h3>
-                  <p>Check back later for upcoming alumni meets and college events.</p>
+                  <p>
+                    Check back later for upcoming alumni meets and college
+                    events.
+                  </p>
                   {isAdmin && (
                     <button
                       type="button"
@@ -2057,18 +2376,27 @@ function Events() {
           )}
 
           {status === "ready" && filteredEvents.length > 0 && (
-            <div className="ev-grid">
-              {filteredEvents.map((event) => (
-                <EventCard
-                  key={event._id || event.title}
-                  event={event}
-                  onViewMore={handleViewMore}
-                  isAdmin={isAdmin}
-                  onEdit={handleOpenEdit}
-                  onDelete={handleOpenDelete}
+            <>
+              <div className="ev-grid">
+                {visibleEvents.map((event) => (
+                  <EventCard
+                    key={event._id || event.title}
+                    event={event}
+                    onViewMore={handleViewMore}
+                    isAdmin={isAdmin}
+                    onEdit={handleOpenEdit}
+                    onDelete={handleOpenDelete}
+                  />
+                ))}
+              </div>
+              {hasMoreEvents && (
+                <InfiniteScrollLoader
+                  ref={loadMoreRef}
+                  loading={hasMoreEvents}
+                  label="Loading more events..."
                 />
-              ))}
-            </div>
+              )}
+            </>
           )}
 
           {/* Generous blank space for mobile view so all events are fully visible above bottom navbars and browser chrome */}
@@ -2103,18 +2431,6 @@ function Events() {
         onConfirm={handleDeleteConfirm}
         deleting={deleting}
       />
-
-      {/* ---------- TOAST FEEDBACK ---------- */}
-      {toast && (
-        <div className={`ev-toast ev-toast--${toast.type}`} role="status">
-          {toast.type === "success" ? (
-            <CheckCircle2 size={16} />
-          ) : (
-            <AlertCircle size={16} />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
     </main>
   );
 }

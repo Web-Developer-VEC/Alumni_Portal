@@ -1,0 +1,16 @@
+{
+  "appId": "org.vec.alumniconnect",
+  "appName": "VEC Connect",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "vecconnect.duckdns.org",
+      "*.amazonaws.com",
+      "docs.google.com"
+    ]
+  }
+}

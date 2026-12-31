@@ -1,0 +1,26 @@
+.loaderSentinel {
+    width: 100%;
+    min-height: 48px;
+    padding: 20px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #6b7280;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.spinner {
+    color: #800000;
+    animation: infiniteScrollSpin 0.8s linear infinite;
+}
+
+@keyframes infiniteScrollSpin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { MembersGridSkeleton } from "../../components/common/Skeleton";
 import {
     ChevronDown,
     ChevronUp,
@@ -201,9 +202,8 @@ function AlumniApproval() {
                 LOADING STATE
             ========================= */}
             {loading && (
-                <div className={styles["loading-state"]}>
-                    <Loader2 size={36} className={styles["spinner"]} />
-                    <p>Loading pending alumni registrations...</p>
+                <div style={{ padding: "12px 0" }}>
+                    <MembersGridSkeleton count={6} />
                 </div>
             )}
 

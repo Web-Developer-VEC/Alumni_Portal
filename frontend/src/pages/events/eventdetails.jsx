@@ -25,9 +25,18 @@ import {
   ExternalLink,
   Play,
   Film,
+  MessageCircle,
+  Send,
+  Search,
+  Mail,
 } from "lucide-react";
 
 import { getAllEvents } from "../../api/event";
+import { getAlumniMembers } from "../../api/alumni";
+import { fetchConversations, sendMessageApi } from "../../api/messages";
+import { getToken } from "../../api/session";
+import { EventDetailSkeleton } from "../../components/common/Skeleton";
+import { resolveMediaUrl } from "../../utils/mediaUrl";
 import "./eventdetails.css";
 
 /* =========================================================
@@ -138,7 +147,7 @@ function getEventMedia(event) {
   if (event?.title) {
     try {
       const cachedTitle = localStorage.getItem(
-        `event_media_title_${event.title.trim().toLowerCase()}`
+        `event_media_title_${event.title.trim().toLowerCase()}`,
       );
       if (cachedTitle) {
         const parsed = JSON.parse(cachedTitle);
@@ -151,7 +160,7 @@ function getEventMedia(event) {
 }
 
 function getGallery(event) {
-  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean) : [];
+  return Array.isArray(event?.gallery) ? event.gallery.filter(Boolean).map(resolveMediaUrl) : [];
 }
 
 function getDaysRemaining(dateValue) {
@@ -178,9 +187,93 @@ function getDaysRemaining(dateValue) {
 
 function ShareModal({ event, url, onClose }) {
   const [copied, setCopied] = useState(false);
+  const [conversations, setConversations] = useState([]);
+  const [loadingChats, setLoadingChats] = useState(false);
+  const [chatQuery, setChatQuery] = useState("");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const [sentNotice, setSentNotice] = useState("");
+
+  const isLoggedIn = Boolean(getToken());
   const shareText = `Check out this event: ${event.title}\nVenue: ${event.venue || "Velammal Engineering College"}\n`;
   const encodedUrl = encodeURIComponent(url);
   const encodedText = encodeURIComponent(shareText);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let active = true;
+    setLoadingChats(true);
+    fetchConversations()
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        const normalized = list
+          .map((c) => {
+            const p = c.participant || c.otherUser || c.user || {};
+            const id = c._id || c.id;
+            const receiverId = p._id || p.id || c.participantId;
+            const name = p.fullName || p.displayName || p.name || c.name || "Alumni Member";
+            const avatar = p.profilePic || p.photo || "";
+            const tag = p.designation || p.department || p.role || "Member";
+            return { id, receiverId, name, avatar, tag };
+          })
+          .filter((c) => c.id || c.receiverId);
+        setConversations(normalized);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingChats(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLoggedIn]);
+
+  const filteredChats = useMemo(() => {
+    const q = chatQuery.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        String(c.tag || "").toLowerCase().includes(q)
+    );
+  }, [conversations, chatQuery]);
+
+  const toggleSelectChat = (chatKey) => {
+    setSelectedIds((prev) =>
+      prev.includes(chatKey) ? prev.filter((id) => id !== chatKey) : [...prev, chatKey]
+    );
+  };
+
+  const handleSendToChats = async () => {
+    if (selectedIds.length === 0 || sendingMsg) return;
+    setSendingMsg(true);
+    try {
+      const chosen = conversations.filter((c) =>
+        selectedIds.includes(c.id || c.receiverId)
+      );
+      const messageBody = `📅 *${event.title}*\n📍 ${event.venue || "Velammal Engineering College"}\n🔗 ${url}`;
+      await Promise.all(
+        chosen.map((c) =>
+          sendMessageApi({
+            conversationId: c.id,
+            receiverId: c.receiverId,
+            text: messageBody,
+          })
+        )
+      );
+      setSentNotice(`Sent to ${chosen.length} chat${chosen.length > 1 ? "s" : ""}!`);
+      setSelectedIds([]);
+      setTimeout(() => {
+        setSentNotice("");
+        onClose();
+      }, 1200);
+    } catch {
+      setSentNotice("Failed to send message.");
+    } finally {
+      setSendingMsg(false);
+    }
+  };
 
   const handleCopy = () => {
     navigator.clipboard.writeText(url).then(() => {
@@ -192,32 +285,22 @@ function ShareModal({ event, url, onClose }) {
   const shareApps = [
     {
       name: "WhatsApp",
-      icon: "💬",
-      bg: "#25D366",
+      icon: <MessageCircle size={18} />,
       href: `https://api.whatsapp.com/send?text=${encodedText}%20${encodedUrl}`,
     },
     {
       name: "LinkedIn",
-      icon: "💼",
-      bg: "#0A66C2",
+      icon: <Globe2 size={18} />,
       href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`,
     },
     {
       name: "Telegram",
-      icon: "✈️",
-      bg: "#229ED9",
+      icon: <Send size={18} />,
       href: `https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`,
     },
     {
-      name: "X (Twitter)",
-      icon: "🐦",
-      bg: "#1DA1F2",
-      href: `https://twitter.com/intent/tweet?text=${encodedText}&url=${encodedUrl}`,
-    },
-    {
       name: "Email",
-      icon: "✉️",
-      bg: "#EA4335",
+      icon: <Mail size={18} />,
       href: `mailto:?subject=${encodeURIComponent(event.title)}&body=${encodedText}%20${encodedUrl}`,
     },
   ];
@@ -232,7 +315,10 @@ function ShareModal({ event, url, onClose }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ev-share-modal-header">
-          <h3>Share Event</h3>
+          <div>
+            <h3>Share Event</h3>
+            <p className="ev-share-modal-title-preview">{event.title}</p>
+          </div>
           <button
             type="button"
             className="ev-share-modal-close"
@@ -243,7 +329,79 @@ function ShareModal({ event, url, onClose }) {
           </button>
         </div>
 
-        <p className="ev-share-modal-title-preview">{event.title}</p>
+        {isLoggedIn && (
+          <div className="ev-share-msg-section">
+            <div className="ev-share-section-label">
+              <MessageCircle size={14} />
+              <span>Send in VEC Messages</span>
+            </div>
+            <div className="ev-share-chat-search">
+              <Search size={14} />
+              <input
+                type="text"
+                value={chatQuery}
+                onChange={(e) => setChatQuery(e.target.value)}
+                placeholder="Search alumni or conversations..."
+              />
+            </div>
+            <div className="ev-share-chat-list">
+              {loadingChats ? (
+                <div className="ev-share-chat-empty">Loading conversations...</div>
+              ) : filteredChats.length === 0 ? (
+                <div className="ev-share-chat-empty">No conversations found</div>
+              ) : (
+                filteredChats.slice(0, 12).map((c) => {
+                  const key = c.id || c.receiverId;
+                  const isSelected = selectedIds.includes(key);
+                  const initials = String(c.name)
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w) => w[0])
+                    .join("")
+                    .toUpperCase();
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      onClick={() => toggleSelectChat(key)}
+                      className={`ev-share-chat-item ${isSelected ? "is-selected" : ""}`}
+                    >
+                      <span className="ev-share-chat-avatar">
+                        {c.avatar ? <img src={c.avatar} alt={c.name} /> : initials || "AL"}
+                      </span>
+                      <span className="ev-share-chat-info">
+                        <strong>{c.name}</strong>
+                        <small>{c.tag}</small>
+                      </span>
+                      <span className={`ev-share-chat-check ${isSelected ? "is-selected" : ""}`}>
+                        {isSelected && <Check size={12} />}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="ev-share-msg-footer">
+              {sentNotice && <span className="ev-share-sent-msg">{sentNotice}</span>}
+              <button
+                type="button"
+                className="ev-share-send-btn"
+                disabled={selectedIds.length === 0 || sendingMsg}
+                onClick={handleSendToChats}
+              >
+                <Send size={14} />
+                <span>
+                  {sendingMsg
+                    ? "Sending..."
+                    : selectedIds.length > 0
+                      ? `Send to ${selectedIds.length}`
+                      : "Select a chat"}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="ev-share-apps-grid">
           {shareApps.map((app) => (
@@ -255,12 +413,7 @@ function ShareModal({ event, url, onClose }) {
               className="ev-share-app-btn"
               onClick={onClose}
             >
-              <span
-                className="ev-share-app-icon"
-                style={{ background: `${app.bg}18`, color: app.bg }}
-              >
-                {app.icon}
-              </span>
+              <span className="ev-share-app-icon">{app.icon}</span>
               <span className="ev-share-app-label">{app.name}</span>
             </a>
           ))}
@@ -395,15 +548,31 @@ export default function EventDetailsPage() {
   const [relatedEvents, setRelatedEvents] = useState([]);
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [alumniProfiles, setAlumniProfiles] = useState([]);
 
   // Hero carousel state
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroHover, setHeroHover] = useState(false);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    getAlumniMembers({ limit: 100 })
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setAlumniProfiles(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Fetch event and related events using getAllEvents
   useEffect(() => {
     let cancelled = false;
+    setEvent(initialEvent);
 
     async function loadEventData() {
       if (!id) return;
@@ -415,8 +584,8 @@ export default function EventDetailsPage() {
         const list = Array.isArray(data)
           ? data
           : Array.isArray(data?.events)
-          ? data.events
-          : [];
+            ? data.events
+            : [];
 
         if (!cancelled) {
           const found = list.find((e) => String(e._id || e.id) === String(id));
@@ -426,8 +595,14 @@ export default function EventDetailsPage() {
             setError("Could not find this event.");
           }
 
+          const cat = (found || initialEvent)?.category;
           const others = list
             .filter((e) => String(e._id || e.id) !== String(id))
+            .sort(
+              (a, b) =>
+                Number(b.category === cat) - Number(a.category === cat) ||
+                new Date(a.date) - new Date(b.date),
+            )
             .slice(0, 3);
           setRelatedEvents(others);
         }
@@ -437,7 +612,7 @@ export default function EventDetailsPage() {
           setError(
             err.response?.data?.message ||
               err.message ||
-              "Could not find this event."
+              "Could not find this event.",
           );
         }
       } finally {
@@ -494,7 +669,9 @@ export default function EventDetailsPage() {
     const handleKeyNav = (e) => {
       if (lightboxIndex !== null || showShareModal) return;
       if (e.key === "ArrowLeft") {
-        setHeroIndex((prev) => (prev - 1 + mediaList.length) % mediaList.length);
+        setHeroIndex(
+          (prev) => (prev - 1 + mediaList.length) % mediaList.length,
+        );
       } else if (e.key === "ArrowRight") {
         setHeroIndex((prev) => (prev + 1) % mediaList.length);
       }
@@ -533,6 +710,8 @@ export default function EventDetailsPage() {
       navigate("/student/events");
     } else if (currentPath.startsWith("/admin")) {
       navigate("/admin/events");
+    } else if (currentPath.startsWith("/hod")) {
+      navigate("/hod/events");
     } else if (currentPath.startsWith("/alumni")) {
       navigate("/alumni/events");
     } else {
@@ -548,6 +727,7 @@ export default function EventDetailsPage() {
     let basePath = "/events";
     if (currentPath.startsWith("/student")) basePath = "/student/events";
     else if (currentPath.startsWith("/admin")) basePath = "/admin/events";
+    else if (currentPath.startsWith("/hod")) basePath = "/hod/events";
     else if (currentPath.startsWith("/alumni")) basePath = "/alumni/events";
 
     navigate(`${basePath}/${targetId}`, { state: { event: targetEvent } });
@@ -559,10 +739,7 @@ export default function EventDetailsPage() {
   if (loading && !event) {
     return (
       <main className="ev-detail-page">
-        <div className="ev-detail-container ev-detail-loading">
-          <div className="ev-detail-spinner" />
-          <p>Loading event information...</p>
-        </div>
+        <EventDetailSkeleton />
       </main>
     );
   }
@@ -597,7 +774,9 @@ export default function EventDetailsPage() {
   const locationLabel = locationMeta.label;
   const daysRemaining = upcoming ? getDaysRemaining(event.date) : null;
   const gallery = getGallery(event);
-  const speakers = Array.isArray(event.guestSpeakers) ? event.guestSpeakers : [];
+  const speakers = Array.isArray(event.guestSpeakers)
+    ? event.guestSpeakers
+    : [];
   const highlights = Array.isArray(event.highlights) ? event.highlights : [];
 
   return (
@@ -729,15 +908,8 @@ export default function EventDetailsPage() {
                       ))}
                     </div>
 
-                    {/* Media counter & auto-scroll indicator pills */}
+                    {/* Media counter pill */}
                     <div className="ev-hero-controls-bar">
-                      <div
-                        className="ev-hero-autoscroll-pill"
-                        title="Media continuously auto-scrolls; click arrows or swipe to browse"
-                      >
-                        <span className="ev-autoscroll-live-dot" />
-                        <span>Auto-scrolling</span>
-                      </div>
                       <div className="ev-hero-counter">
                         {mediaList[heroIndex]?.type === "video" ? (
                           <Play size={11} />
@@ -773,7 +945,10 @@ export default function EventDetailsPage() {
           <h1 className="ev-hero-title">{event.title}</h1>
 
           {/* Integrated 4-Column Key Stats Row */}
-          <div className="ev-hero-stats-row" aria-label="Event overview details">
+          <div
+            className="ev-hero-stats-row"
+            aria-label="Event overview details"
+          >
             {/* Date */}
             <div className="ev-hero-stat-card">
               <div className="ev-hero-stat-icon">
@@ -821,8 +996,8 @@ export default function EventDetailsPage() {
                   {event.organizer
                     ? "ORGANIZER"
                     : upcoming && typeof event.capacity === "number"
-                    ? "CAPACITY"
-                    : "ORGANIZER"}
+                      ? "CAPACITY"
+                      : "ORGANIZER"}
                 </span>
                 <strong className="ev-hero-stat-val">
                   {event.organizer ||
@@ -859,21 +1034,59 @@ export default function EventDetailsPage() {
                 <div className="ev-content-card-head">
                   <Mic2 size={20} className="ev-head-icon" />
                   <h2>
-                    {upcoming ? "Guest Speakers & Guests" : "Distinguished Speakers"}
+                    {upcoming
+                      ? "Guest Speakers & Guests"
+                      : "Distinguished Speakers"}
                   </h2>
                 </div>
                 <div className="ev-speakers-grid">
-                  {speakers.map((speaker, idx) => (
-                    <div className="ev-speaker-card" key={`${speaker}-${idx}`}>
-                      <div className="ev-speaker-avatar">
-                        {speaker.slice(0, 2).toUpperCase()}
+                  {speakers.map((speaker, idx) => {
+                    const cleanSpeaker = String(speaker || "").trim();
+                    const lowerSpeaker = cleanSpeaker.toLowerCase();
+                    const speakerNamePart = lowerSpeaker.split("(")[0].trim();
+                    const matchedAlum = alumniProfiles.find((a) => {
+                      const alumName = String(a.name || a.fullName || "").trim().toLowerCase();
+                      if (!alumName) return false;
+                      return (
+                        alumName === lowerSpeaker ||
+                        alumName === speakerNamePart ||
+                        lowerSpeaker.startsWith(alumName)
+                      );
+                    });
+                    const avatarUrl = matchedAlum?.profilePhoto || matchedAlum?.profilePic || "";
+                    const initials =
+                      cleanSpeaker
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((w) => w[0]?.toUpperCase() || "")
+                        .join("") || "GS";
+
+                    return (
+                      <div className="ev-speaker-card" key={`${speaker}-${idx}`}>
+                        <div className="ev-speaker-avatar">
+                          {avatarUrl ? (
+                            <img
+                              src={avatarUrl}
+                              alt={cleanSpeaker}
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                                if (e.currentTarget.nextSibling) {
+                                  e.currentTarget.nextSibling.style.display = "grid";
+                                }
+                              }}
+                            />
+                          ) : null}
+                          <span style={{ display: avatarUrl ? "none" : "grid", placeItems: "center", width: "100%", height: "100%" }}>
+                            {initials}
+                          </span>
+                        </div>
+                        <div className="ev-speaker-info">
+                          <span className="ev-speaker-name">{cleanSpeaker}</span>
+                        </div>
                       </div>
-                      <div className="ev-speaker-info">
-                        <span className="ev-speaker-name">{speaker}</span>
-                        <span className="ev-speaker-role">Featured Speaker</span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -917,19 +1130,31 @@ export default function EventDetailsPage() {
                   <h2>Event Photo Gallery</h2>
                 </div>
 
-                {gallery.length > 0 ? (
+                {mediaList.length > 0 ? (
                   <div className="ev-gallery-preview-grid">
-                    {gallery.map((src, i) => (
+                    {mediaList.map((item, i) => (
                       <button
                         type="button"
-                        key={`${src}-${i}`}
+                        key={`${item.url}-${i}`}
                         className="ev-gallery-thumb-btn"
                         onClick={() => setLightboxIndex(i)}
-                        aria-label={`Open photo ${i + 1}`}
+                        aria-label={`Open ${item.type} ${i + 1}`}
                       >
-                        <img src={src} alt={`${event.title} photo ${i + 1}`} loading="lazy" />
+                        {item.type === "video" ? (
+                          <video src={item.url} muted preload="metadata" />
+                        ) : (
+                          <img
+                            src={item.url}
+                            alt={`${event.title} ${i + 1}`}
+                            loading="lazy"
+                          />
+                        )}
                         <div className="ev-gallery-thumb-overlay">
-                          <Images size={20} />
+                          {item.type === "video" ? (
+                            <Play size={20} />
+                          ) : (
+                            <Images size={20} />
+                          )}
                         </div>
                       </button>
                     ))}
@@ -948,11 +1173,23 @@ export default function EventDetailsPage() {
                 <MapPin size={20} className="ev-head-icon" />
                 <h2>Venue & Location Details</h2>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                }}
+              >
                 <p style={{ margin: 0, fontWeight: 700, fontSize: "15px" }}>
                   {event.venue || "Velammal Engineering College"}
                 </p>
-                <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "13.5px" }}>
+                <p
+                  style={{
+                    margin: 0,
+                    color: "var(--text-muted)",
+                    fontSize: "13.5px",
+                  }}
+                >
                   Mode: <strong>{locationLabel}</strong> • Organized by{" "}
                   <strong>{event.organizer || "Alumni Cell"}</strong>
                 </p>
@@ -965,7 +1202,9 @@ export default function EventDetailsPage() {
             <div className="ev-sidebar-card ev-sidebar-card--primary">
               <span
                 className={`ev-sidebar-badge ${
-                  upcoming ? "ev-sidebar-badge--open" : "ev-sidebar-badge--closed"
+                  upcoming
+                    ? "ev-sidebar-badge--open"
+                    : "ev-sidebar-badge--closed"
                 }`}
               >
                 {upcoming ? "Registration Open" : "Event Concluded"}
@@ -1011,8 +1250,6 @@ export default function EventDetailsPage() {
                 <Share2 size={15} />
                 <span>Share Event</span>
               </button>
-
-
             </div>
           </aside>
         </div>
@@ -1028,7 +1265,11 @@ export default function EventDetailsPage() {
                 type="button"
                 className="ev-view-all-link"
                 onClick={handleBack}
-                style={{ background: "none", border: "none", cursor: "pointer" }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                }}
               >
                 View All Events <ArrowRight size={15} />
               </button>
@@ -1048,7 +1289,11 @@ export default function EventDetailsPage() {
                     <div className="ev-card-inner">
                       <div className="ev-card-media">
                         {item.imageUrl && (
-                          <img src={item.imageUrl} alt={item.title} loading="lazy" />
+                          <img
+                            src={item.imageUrl}
+                            alt={item.title}
+                            loading="lazy"
+                          />
                         )}
                       </div>
 
@@ -1062,7 +1307,9 @@ export default function EventDetailsPage() {
 
                       <div className="ev-card-body">
                         <span className="ev-card-date-chip">
-                          {parts.weekday ? `${parts.weekday.slice(0, 3)}, ` : ""}
+                          {parts.weekday
+                            ? `${parts.weekday.slice(0, 3)}, `
+                            : ""}
                           {parts.day} {parts.month}
                         </span>
 
@@ -1102,11 +1349,11 @@ export default function EventDetailsPage() {
           title={event.title}
           onClose={() => setLightboxIndex(null)}
           onPrev={() =>
-            setLightboxIndex((i) => (i - 1 + mediaList.length) % mediaList.length)
+            setLightboxIndex(
+              (i) => (i - 1 + mediaList.length) % mediaList.length,
+            )
           }
-          onNext={() =>
-            setLightboxIndex((i) => (i + 1) % mediaList.length)
-          }
+          onNext={() => setLightboxIndex((i) => (i + 1) % mediaList.length)}
         />
       )}
 

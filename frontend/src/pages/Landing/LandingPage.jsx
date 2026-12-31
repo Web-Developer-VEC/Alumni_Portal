@@ -1,6 +1,7 @@
 import React, {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useCallback,
@@ -25,7 +26,15 @@ const s = (...classes) => {
   return Array.from(result).join(" ");
 };
 import vecLogo from "../../assets/VEC_Logo.png";
-import { getLandingData } from "../../api/landing";
+import socialLinkedin from "../../assets/social-linkedin.png";
+import socialInstagram from "../../assets/social-instagram.png";
+import socialX from "../../assets/social-x.png";
+import socialFacebook from "../../assets/social-facebook.jpg";
+import googlePlayIcon from "../../assets/google-play.png";
+import { openApkDownload } from "../../utils/appDownload";
+import { getLandingData, getCachedLandingData } from "../../api/landing";
+import { SkeletonBox } from "../../components/common/Skeleton";
+import { getToken, getRole, getUser } from "../../api/session";
 import {
   Users,
   GraduationCap,
@@ -178,6 +187,14 @@ function useReveal(threshold = 0.18) {
       ? "0px 0px 20px 0px"
       : "0px 0px -60px 0px";
 
+    const checkInView = () => {
+      const rect = node.getBoundingClientRect();
+      if (rect.top < window.innerHeight && rect.bottom > 0) {
+        setVisible(true);
+        observer.unobserve(node);
+      }
+    };
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -192,8 +209,13 @@ function useReveal(threshold = 0.18) {
     );
 
     observer.observe(node);
+    checkInView();
+    document.addEventListener("visibilitychange", checkInView);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", checkInView);
+    };
   }, [threshold]);
 
   return [ref, visible];
@@ -426,11 +448,12 @@ function Stat({ target, suffix, label }) {
    COMPONENT: HeroCardStack
 ========================================================= */
 
-function HeroCardStack({ items = [], interval = 2600 }) {
+function HeroCardStack({ items = [], interval = 2600, loading = false }) {
   const [active, setActive] = useState(0);
 
   useEffect(() => {
     if (!items || items.length === 0) return;
+    setActive(0);
 
     const prefersReduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
@@ -439,23 +462,47 @@ function HeroCardStack({ items = [], interval = 2600 }) {
     if (prefersReduced) return;
 
     const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       setActive((prev) => (prev + 1) % items.length);
     }, interval);
 
     return () => clearInterval(id);
   }, [items?.length, interval]);
 
-  if (!items || items.length === 0) return null;
+  if (!items || items.length === 0) {
+    if (!loading) return null;
+    return (
+      <div className={s("hero-carousel")} aria-hidden="true">
+        <div className={s("hero-carousel-stage")}>
+          <div
+            className={s("hero-carousel-card is-front")}
+            style={{
+              "--rel": 0,
+              "--dist": 0,
+              background: "linear-gradient(135deg, #f3ebe6 0%, #e7dcd5 100%)",
+            }}
+          />
+        </div>
+        <div className={s("hero-carousel-label")}>
+          <SkeletonBox width={150} height={14} style={{ margin: "0 auto 6px" }} />
+          <div className={s("hero-carousel-label-meta")}>
+            <SkeletonBox width={110} height={11} style={{ margin: "0 auto" }} />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const count = items.length;
-  const front = items[active] || items[0] || {};
+  const safeActive = ((active % count) + count) % count;
+  const front = items[safeActive] || items[0] || {};
 
   return (
     <div className={s("hero-carousel")}>
       <div className={s("hero-carousel-stage")} aria-hidden="true">
         {items.map((person, i) => {
           // position relative to the active card, wrapped into shortest signed distance
-          let rel = i - active;
+          let rel = i - safeActive;
           if (rel > count / 2) rel -= count;
           if (rel < -count / 2) rel += count;
 
@@ -473,7 +520,7 @@ function HeroCardStack({ items = [], interval = 2600 }) {
               style={cardStyle}
               key={person.id || i}
             >
-              <img src={person.image} alt={person.name} loading="lazy" />
+              <img src={person.image} alt={person.name} />
             </div>
           );
         })}
@@ -499,7 +546,7 @@ function AlumniRollingCard({ image, name, role }) {
   return (
     <article className={s("alumni-rolling-card")}>
       <div className={s("alumni-photo-wrapper")}>
-        <img src={image} alt={name} className={s("alumni-photo")} loading="lazy" />
+        <img src={image} alt={name} className={s("alumni-photo")} />
 
         <span className={s("alumni-live-dot")}></span>
       </div>
@@ -520,14 +567,15 @@ function AlumniRollingCard({ image, name, role }) {
 
 function EventCard({ ev }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const showImage = ev.image && !imgFailed;
+  const eventImg = ev.image || ev.imageUrl || "";
+  const showImage = Boolean(eventImg) && !imgFailed;
 
   return (
     <article className={s("event-card")}>
       <div className={s("event-media")}>
         {showImage ? (
           <img
-            src={ev.image}
+            src={eventImg}
             alt={ev.title}
             loading="lazy"
             onError={() => setImgFailed(true)}
@@ -790,20 +838,39 @@ const fallbackEvents = [
 
 function LandingPage() {
   const navigate = useNavigate();
+  const isLoggedIn = Boolean(getToken());
+  const sessionUser = getUser();
+  const userRole = String(getRole() || sessionUser?.role || "STUDENT").toUpperCase();
+  const dashboardPath =
+    userRole === "ADMIN"
+      ? "/admin"
+      : userRole === "ALUMNI"
+        ? "/alumni"
+        : "/student";
 
+  const cachedLanding = useMemo(() => getCachedLandingData(), []);
   const [isLoading, setIsLoading] = useState(true);
+  const [landingLoading, setLandingLoading] = useState(!cachedLanding);
 
-  // Dynamic Landing Page State from Backend
-  const [stats, setStats] = useState({
-    yearsOfExcellence: 25,
-    alumniCount: 10,
-    alumniSuffix: "K+",
-    departmentsCount: 20,
-    eventsCount: 50,
-  });
-  const [heroAlumni, setHeroAlumni] = useState(heroAlumniStack);
-  const [showcaseAlumni, setShowcaseAlumni] = useState(fallbackShowcaseAlumni);
-  const [events, setEvents] = useState(fallbackEvents);
+  // Dynamic Landing Page State from Backend (hydrated from cache immediately if available)
+  const [stats, setStats] = useState(
+    cachedLanding?.stats || {
+      yearsOfExcellence: Math.max(1, new Date().getFullYear() - 1995),
+      alumniCount: 0,
+      alumniSuffix: "+",
+      departmentsCount: 15,
+      eventsCount: 0,
+    },
+  );
+  const [heroAlumni, setHeroAlumni] = useState(
+    Array.isArray(cachedLanding?.heroAlumni) ? cachedLanding.heroAlumni : [],
+  );
+  const [showcaseAlumni, setShowcaseAlumni] = useState(
+    Array.isArray(cachedLanding?.showcaseAlumni) ? cachedLanding.showcaseAlumni : [],
+  );
+  const [events, setEvents] = useState(
+    Array.isArray(cachedLanding?.events) ? cachedLanding.events : [],
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -828,6 +895,9 @@ function LandingPage() {
       })
       .catch((err) => {
         console.warn("Could not fetch landing page data from backend:", err);
+      })
+      .finally(() => {
+        if (isMounted) setLandingLoading(false);
       });
 
     const timer = setTimeout(() => {
@@ -991,105 +1061,127 @@ function LandingPage() {
         {/* ---------- ACTION BUTTONS ---------- */}
 
         <div className={s("lp-navbar__actions")}>
-          {/* LOGIN */}
-
-          <button
-            type="button"
-            className={s("lp-navbar__login-btn")}
-            onClick={() => navigate("/login")}
-            aria-label="Log in"
-          >
-            <span className={s("lp-navbar__icon-solid")} aria-hidden="true">
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
+          {isLoggedIn ? (
+            <>
+              <button
+                type="button"
+                className={s("lp-navbar__login-btn")}
+                onClick={() => navigate(dashboardPath)}
+                aria-label="Go to Dashboard"
               >
-                <path
-                  d="M8 4H5.5C4.67 4 4 4.67 4 5.5V14.5C4 15.33 4.67 16 5.5 16H8"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+                <span className={s("lp-navbar__icon-solid")} aria-hidden="true">
+                  <ArrowRight size={16} />
+                </span>
+                <span className={s("lp-navbar__btn-label")}>Dashboard</span>
+              </button>
 
-                <path
-                  d="M12 13L16 10L12 7"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-
-                <path
-                  d="M16 10H8"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-
-            <span className={s("lp-navbar__btn-label")}>Log in</span>
-          </button>
-
-          {/* REGISTER */}
-
-          <button
-            type="button"
-            className={s("lp-navbar__register-btn")}
-            onClick={() => navigate("/register")}
-            aria-label="Register"
-          >
-            <span className={s("lp-navbar__icon-glass")} aria-hidden="true">
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
+              <button
+                type="button"
+                className={s("lp-navbar__register-btn")}
+                onClick={() => navigate(`${dashboardPath}/profile`)}
+                aria-label="My Profile"
               >
-                <circle
-                  cx="8"
-                  cy="7"
-                  r="2.8"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                />
+                <span className={s("lp-navbar__icon-glass")} aria-hidden="true">
+                  <Users size={16} />
+                </span>
+                <span className={s("lp-navbar__btn-label")}>Profile</span>
+              </button>
+            </>
+          ) : (
+            <>
+              {/* LOGIN */}
 
-                <path
-                  d="M3.5 16C3.5 13 5.6 11.3 8 11.3C10.4 11.3 12.5 13 12.5 16"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
+              <button
+                type="button"
+                className={s("lp-navbar__login-btn")}
+                onClick={() => navigate("/login")}
+                aria-label="Log in"
+              >
+                <span className={s("lp-navbar__icon-solid")} aria-hidden="true">
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M8 4H5.5C4.67 4 4 4.67 4 5.5V14.5C4 15.33 4.67 16 5.5 16H8"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
 
-                <path
-                  d="M15.5 6.5V11"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
+                    <path
+                      d="M12 13L16 10L12 7"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
 
-                <path
-                  d="M13.3 8.75H17.7"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
+                    <path
+                      d="M16 10H8"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
 
-            <span className={s("lp-navbar__btn-label")}>Register</span>
-          </button>
+                <span className={s("lp-navbar__btn-label")}>Log in</span>
+              </button>
+
+              {/* REGISTER */}
+
+              <button
+                type="button"
+                className={s("lp-navbar__register-btn")}
+                onClick={() => navigate("/register")}
+                aria-label="Register"
+              >
+                <span className={s("lp-navbar__icon-glass")} aria-hidden="true">
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <circle
+                      cx="8"
+                      cy="7"
+                      r="2.8"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    />
+
+                    <path
+                      d="M3.5 16C3.5 13 5.6 11.3 8 11.3C10.4 11.3 12.5 13 12.5 16"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+
+                    <path
+                      d="M15.5 6.5V11"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+
+                    <path
+                      d="M13.3 8.75H17.7"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
+
+                <span className={s("lp-navbar__btn-label")}>Register</span>
+              </button>
+            </>
+          )}
         </div>
-
-        {/* ---------- SCROLL PROGRESS (ATTACHED DIRECTLY TO HEADER) ---------- */}
-        <div
-          className={s("scroll-progress")}
-          style={{
-            transform: `scaleX(${getScrollProgress()})`,
-          }}
-        />
       </header>
 
       {/* =================================================
@@ -1148,9 +1240,9 @@ function LandingPage() {
             <button
               className={s("hero-primary")}
               type="button"
-              onClick={() => navigate("/register")}
+              onClick={() => navigate(isLoggedIn ? dashboardPath : "/register")}
             >
-              JOIN THE ALUMNI NETWORK
+              {isLoggedIn ? "GO TO DASHBOARD" : "JOIN THE ALUMNI NETWORK"}
               <span className={s("btn-arrow")}>
                 <ArrowRight size={18} />
               </span>
@@ -1159,7 +1251,7 @@ function LandingPage() {
         </div>
 
         <div className={s("hero-visual")} aria-hidden="true">
-          <HeroCardStack items={heroAlumni} />
+          <HeroCardStack items={heroAlumni} loading={landingLoading} />
         </div>
       </section>
 
@@ -1482,25 +1574,25 @@ function LandingPage() {
 
         <div className={s("landing-container stats-grid")}>
           <Stat
-            target={stats.yearsOfExcellence || 25}
+            target={stats.yearsOfExcellence ?? Math.max(1, new Date().getFullYear() - 1995)}
             suffix="+"
             label="YEARS OF EXCELLENCE"
           />
 
           <Stat
-            target={stats.alumniCount || 10}
-            suffix={stats.alumniSuffix || "K+"}
+            target={stats.alumniCount ?? 0}
+            suffix={stats.alumniSuffix || "+"}
             label="ALUMNI COMMUNITY"
           />
 
           <Stat
-            target={stats.departmentsCount || 20}
+            target={stats.departmentsCount ?? 15}
             suffix="+"
             label="DEPARTMENTS & PROGRAMMES"
           />
 
           <Stat
-            target={stats.eventsCount || 50}
+            target={stats.eventsCount ?? 0}
             suffix="+"
             label="ALUMNI EVENTS"
           />
@@ -1896,23 +1988,22 @@ function LandingPage() {
             </p>
 
             <div className={s("app-buttons")}>
-              <button type="button">
+              <button type="button" onClick={openApkDownload}>
                 <span>
-                  <PlayCircle size={20} />
+                  <img
+                    src={googlePlayIcon}
+                    alt="Android APK"
+                    style={{
+                      width: "24px",
+                      height: "24px",
+                      objectFit: "contain",
+                      display: "block",
+                    }}
+                  />
                 </span>
                 <div>
-                  <small>COMING SOON ON</small>
-                  <strong>Google Play</strong>
-                </div>
-              </button>
-
-              <button type="button">
-                <span>
-                  <Apple size={20} />
-                </span>
-                <div>
-                  <small>COMING SOON ON</small>
-                  <strong>App Store</strong>
+                  <small>DOWNLOAD FOR</small>
+                  <strong>Android APK</strong>
                 </div>
               </button>
             </div>
@@ -1936,12 +2027,15 @@ function LandingPage() {
 
                 <div className={s("phone-stat-row")}>
                   <div>
-                    <strong>10K+</strong>
+                    <strong>
+                      {stats.alumniCount ?? 0}
+                      {stats.alumniSuffix || "+"}
+                    </strong>
                     <small>Alumni</small>
                   </div>
 
                   <div>
-                    <strong>50+</strong>
+                    <strong>{stats.eventsCount ?? 0}+</strong>
                     <small>Events</small>
                   </div>
                 </div>
@@ -2012,152 +2106,54 @@ function LandingPage() {
 
               <div className={s("lp-footer-socials")}>
                 <a
-                  href="#"
+                  href="https://www.instagram.com/vec_chennai/"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Instagram"
                 >
-                  <InstagramIcon width={26} height={26} />
+                  <img
+                    src={socialInstagram}
+                    alt="Instagram"
+                    style={{ transform: "scale(1.24)" }}
+                  />
                 </a>
                 <a
-                  href="#"
+                  href="https://www.linkedin.com/school/velammal-engineering-college/"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="LinkedIn"
                 >
-                  <LinkedinIcon width={26} height={26} />
+                  <img
+                    src={socialLinkedin}
+                    alt="LinkedIn"
+                    style={{ transform: "scale(1.04)" }}
+                  />
                 </a>
                 <a
-                  href="#"
+                  href="https://x.com/VelammalEnggC"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Twitter"
                 >
-                  <TwitterIcon width={26} height={26} />
+                  <img
+                    src={socialX}
+                    alt="X"
+                    style={{ transform: "scale(1.22)" }}
+                  />
                 </a>
                 <a
-                  href="#"
+                  href="https://www.facebook.com/velammalengineeringcollege"
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Facebook"
                 >
-                  <FacebookIcon width={26} height={26} />
+                  <img
+                    src={socialFacebook}
+                    alt="Facebook"
+                    style={{ transform: "scale(1.26)" }}
+                  />
                 </a>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ---------- QUICK LINKS ---------- */}
-        <div className={s("lp-footer-quick")}>
-          <h3>Quick Links</h3>
-
-          <div className={s("lp-footer-quick-grid")}>
-            {/* Profile */}
-            <div>
-              <h4 className={s("lp-quick-head")}>Profile</h4>
-              <ul>
-                <li>
-                  <Link to="/abt-us">About Us</Link>
-                </li>
-                <li>
-                  <Link to="/abt-yr">AISHE</Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "NBA" }}>
-                    NBA
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "NAAC" }}>
-                    NAAC
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "NIRF" }}>
-                    NIRF
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/Accredation" state={{ section: "QS Rating" }}>
-                    QS Rating
-                  </Link>
-                </li>
-                <li>
-                  <Link to="/iic">IIC</Link>
-                </li>
-              </ul>
-            </div>
-
-            {/* Academics */}
-            <div>
-              <h4 className={s("lp-quick-head")}>Academics</h4>
-              <ul>
-                <li>
-                  <a href="/departments">Departments</a>
-                </li>
-                <li>
-                  <a href="/programs">Programmes</a>
-                </li>
-                <li>
-                  <a href="/library">Library</a>
-                </li>
-                <li>
-                  <a href="/nss">NSS</a>
-                </li>
-                <li>
-                  <a href="/ncc">NCC</a>
-                </li>
-                <li>
-                  <a href="/yrc">YRC</a>
-                </li>
-                <li>
-                  <a href="/sports">Sports</a>
-                </li>
-              </ul>
-            </div>
-
-            {/* Important */}
-            <div>
-              <h4 className={s("lp-quick-head")}>Important</h4>
-              <ul>
-                <li>
-                  <a
-                    href="https://vecchennai.org/studentlogin/login.php?done=/studentlogin/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Student Login
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="https://vecchennai.org/stafflogin/login.php?done=/stafflogin/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Faculty Login
-                  </a>
-                </li>
-                <li>
-                  <a
-                    href="https://easycollege.in/vecengg/college/webpayindex.aspx"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Fees Payment
-                  </a>
-                </li>
-                <li>
-                  <a href="/grievances">Grievances</a>
-                </li>
-                <li>
-                  <a href="/admin_auth">Login</a>
-                </li>
-                <li>
-                  <a href="/careers">Careers</a>
-                </li>
-              </ul>
             </div>
           </div>
         </div>

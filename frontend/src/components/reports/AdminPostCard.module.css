@@ -1,0 +1,122 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.adminBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fbf3e4;
+  border: 1px solid #eadfd5;
+  color: #3e2b24;
+}
+
+.adminMeta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status,
+.flag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: #ffffff;
+  border: 1px solid #eadfd5;
+  color: #800000;
+}
+
+.flag {
+  color: #b42318;
+  background: #ffe7e3;
+  border-color: #fecaca;
+}
+
+.adminBar footer,
+.form footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.adminBar button,
+.form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #decfc4;
+  border-radius: 9px;
+  padding: 6px 11px;
+  background: #ffffff;
+  color: #703521;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adminBar button.approve,
+.form button.approve {
+  background: #1f9d55;
+  border-color: #1f9d55;
+  color: #ffffff;
+}
+
+.adminBar button.danger,
+.form button.danger {
+  color: #b42318;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.detailsBox {
+  width: 100%;
+  font-size: 12.5px;
+  padding-top: 6px;
+  border-top: 1px solid #eadfd5;
+}
+
+.detailsBox summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #800000;
+}
+
+.detailsBox p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+
+.form,
+.form label {
+  display: grid;
+  gap: 7px;
+}
+
+.form {
+  gap: 12px;
+}
+
+.form input,
+.form textarea {
+  border: 1px solid #decfc4;
+  border-radius: 8px;
+  padding: 9px;
+  font: inherit;
+}

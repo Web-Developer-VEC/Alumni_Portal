@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronUp, ChevronDown } from "lucide-react";
 
 const ThemeDropdown = ({
@@ -12,6 +13,8 @@ const ThemeDropdown = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const menuRef = useRef(null);
+  const [position, setPosition] = useState(null);
 
   const selectedOption = options.find(
     (option) => option === value
@@ -22,7 +25,8 @@ const ThemeDropdown = ({
     const handleClickOutside = (event) => {
       if (
         dropdownRef.current &&
-        !dropdownRef.current.contains(event.target)
+        !dropdownRef.current.contains(event.target) &&
+        !menuRef.current?.contains(event.target)
       ) {
         setIsOpen(false);
       }
@@ -37,6 +41,34 @@ const ThemeDropdown = ({
       );
     };
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const updatePosition = () => {
+      const rect = dropdownRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const below = window.innerHeight - rect.bottom - 12;
+      const above = rect.top - 12;
+      const openAbove = below < 240 && above > below;
+      const height = Math.max(60, Math.min(240, openAbove ? above : below));
+      setPosition({
+        position: "fixed", left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)),
+        width: Math.min(rect.width, window.innerWidth - 16),
+        ...(openAbove ? { bottom: window.innerHeight - rect.top + 8 } : { top: rect.bottom + 8 }),
+        maxHeight: height, zIndex: 10000,
+      });
+    };
+    const onKey = e => { if (e.key === "Escape") setIsOpen(false); };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [isOpen]);
 
   const handleSelect = (option) => {
     onChange(option);
@@ -155,14 +187,11 @@ const ThemeDropdown = ({
       </button>
 
       {/* Dropdown Options */}
-      {isOpen && !disabled && !loading && (
+      {isOpen && !disabled && !loading && position && createPortal(
         <div
+          ref={menuRef}
+          style={position}
           className="
-            absolute
-            left-0
-            right-0
-            z-50
-            mt-2
             overflow-hidden
             rounded-xl
             border
@@ -186,7 +215,7 @@ const ThemeDropdown = ({
               No options available
             </div>
           ) : (
-            <div className="max-h-60 overflow-y-auto">
+            <div className="overflow-y-auto" style={{ maxHeight: Math.max(40, position.maxHeight - 14) }}>
               {options.map((option) => {
                 const isSelected = option === value;
 
@@ -234,7 +263,7 @@ const ThemeDropdown = ({
               })}
             </div>
           )}
-        </div>
+        </div>, document.body
       )}
     </div>
   );

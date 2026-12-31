@@ -1,6 +1,20 @@
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { s3Client } from "../config/aws.js";
 
+const S3_BASE_PREFIX = (process.env.AWS_S3_PREFIX || "static/alumni_data").replace(
+  /^\/+|\/+$/g,
+  ""
+);
+
+export const buildS3Key = (fileName: string): string => {
+  const cleanPath = String(fileName || "").replace(/^\/+/, "");
+  if (!S3_BASE_PREFIX) return cleanPath;
+  if (cleanPath === S3_BASE_PREFIX || cleanPath.startsWith(`${S3_BASE_PREFIX}/`)) {
+    return cleanPath;
+  }
+  return `${S3_BASE_PREFIX}/${cleanPath}`;
+};
+
 export const uploadFileToS3 = async (
   fileBuffer: Buffer,
   fileName: string,
@@ -12,16 +26,17 @@ export const uploadFileToS3 = async (
     throw new Error("AWS_BUCKET_NAME is not defined in environment variables");
   }
 
+  const s3Key = buildS3Key(fileName);
+
   const command = new PutObjectCommand({
     Bucket: bucketName,
-    Key: fileName,
+    Key: s3Key,
     Body: fileBuffer,
     ContentType: mimetype,
   });
 
   await s3Client.send(command);
 
-  // Return the public URL of the uploaded file
-  // Note: This assumes the bucket is public or you are using it for public assets.
-  return `https://${bucketName}.s3.${process.env.AWS_REGION || "us-east-1"}.amazonaws.com/${fileName}`;
+  // Store only the relative S3 path (e.g. /static/alumni_data/gallery/file.png)
+  return `/${s3Key}`;
 };
