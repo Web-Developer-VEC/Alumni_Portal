@@ -29,3 +29,19 @@ export const googleSignup = async () => {
     }
     window.location.href = BACKEND_URL + "/api/auth/google";
 };
+
+export const exchangeOAuthCode = async (code) => {
+    const isAndroid = Capacitor.isNativePlatform();
+    const response = await api.post(
+        "/auth/oauth/exchange",
+        {
+            code,
+            ...(isAndroid ? { platform: "android" } : {}),
+        },
+        isAndroid
+            ? { headers: { "X-Client-Platform": "android" } }
+            : undefined
+    );
+
+    return response.data;
+};

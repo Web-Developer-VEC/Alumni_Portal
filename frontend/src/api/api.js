@@ -42,7 +42,8 @@ api.interceptors.response.use(
       url.includes("/auth/refresh") ||
       url.includes("/auth/register") ||
       url.includes("/auth/send-otp") ||
-      url.includes("/auth/set-password");
+      url.includes("/auth/set-password") ||
+      url.includes("/auth/oauth/exchange");
 
     if (status === 401 && !originalRequest?._retry && !isAuthRoute) {
       originalRequest._retry = true;

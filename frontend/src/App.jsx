@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import AppRoute from "./routes/AppRoutes";
 import OfflinePage from "./components/common/OfflinePage";
 import AdminReportAlert from "./components/reports/AdminReportAlert";
@@ -24,6 +26,7 @@ function App() {
             <PortalConfirm />
             <AppRoute />
             <OfflinePage />
+            <ToastContainer position="top-right" autoClose={4000} />
         </>
     );
 }
