@@ -10,7 +10,7 @@ import alumniprofile from "../../models/alumniprofile.js";
  */
 export const getPendingAlumni = async (_req: Request, res: Response): Promise<void> => {
   try {
-    // Only list unapproved (PENDING) alumni for approval
+    // Only list unapproved (PENDING) alumni for approval (students are uploaded by HOD)
     const userFilter: any = { role: "ALUMNI", status: "PENDING" };
 
     const users = await User.find(userFilter).sort({ createdAt: -1 }).lean();
@@ -34,6 +34,7 @@ export const getPendingAlumni = async (_req: Request, res: Response): Promise<vo
         _id: user._id.toString(),
         userId: user._id.toString(),
         email: user.email,
+        role: user.role,
         status: user.status,
         rejectReason: user.rejectReason,
         createdAt: user.createdAt,
@@ -193,6 +194,7 @@ export const getPendingUserById = async (req: Request, res: Response): Promise<v
       id: user ? user._id.toString() : profile._id.toString(),
       _id: user ? user._id.toString() : profile._id.toString(),
       email: user?.email || profile?.email || "",
+      role: user?.role || "ALUMNI",
       status: user?.status || "PENDING",
       rejectReason: user?.rejectReason,
       createdAt: user?.createdAt || profile?.createdAt,

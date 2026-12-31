@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from "react";
-import VecLogo from "../../assets/VEC_Logo.png";
+import React, { useEffect, useRef, useState } from "react";
 import {
     loginUser,
     googleSignup,
+    exchangeOAuthCode,
 } from "../../api/auth";
 import { setSession } from "../../api/session";
-import { getLandingData, getCachedLandingData } from "../../api/landing";
 import {
     User,
     Lock,
@@ -20,74 +19,133 @@ import {
     Users,
 } from "lucide-react";
 
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 
 import styles from "./Login.module.css";
-import { SkeletonBox, SkeletonCircle } from "../../components/common/Skeleton";
 
+
+const alumni = [
+    {
+        id: 1,
+        name: "Sanjay P.",
+        role: "Product Designer",
+        company: "Adobe",
+        batch: "2019",
+        image:
+            "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 2,
+        name: "Arjun K.",
+        role: "Software Engineer",
+        company: "Google",
+        batch: "2020",
+        image:
+            "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 3,
+        name: "Priya S.",
+        role: "Data Scientist",
+        company: "Microsoft",
+        batch: "2018",
+        image:
+            "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 4,
+        name: "Karthik R.",
+        role: "Product Manager",
+        company: "Amazon",
+        batch: "2017",
+        image:
+            "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 5,
+        name: "Meera V.",
+        role: "UX Researcher",
+        company: "Deloitte",
+        batch: "2021",
+        image:
+            "https://images.unsplash.com/photo-1488426862026-3ee34a7d66df?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 6,
+        name: "Rahul M.",
+        role: "Cloud Engineer",
+        company: "AWS",
+        batch: "2018",
+        image:
+            "https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 7,
+        name: "Divya R.",
+        role: "Software Developer",
+        company: "Infosys",
+        batch: "2020",
+        image:
+            "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 8,
+        name: "Vishal S.",
+        role: "Tech Lead",
+        company: "Zoho",
+        batch: "2016",
+        image:
+            "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 9,
+        name: "Ananya K.",
+        role: "AI Engineer",
+        company: "NVIDIA",
+        batch: "2022",
+        image:
+            "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=700&q=85",
+    },
+    {
+        id: 10,
+        name: "Aditya N.",
+        role: "Backend Engineer",
+        company: "Flipkart",
+        batch: "2019",
+        image:
+            "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=700&q=85",
+    },
+];
+
+
+const getRoleHomePath = (role) => {
+    const r = String(role || "").toUpperCase();
+    if (r === "ADMIN") return "/admin/dashboard";
+    if (r === "ALUMNI") return "/alumni";
+    return "/student";
+};
 
 function Login() {
     const navigate = useNavigate();
-    const location = useLocation();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const handledOAuthCodeRef = useRef(null);
 
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
-    const [searchParams, setSearchParams] = useSearchParams();
-    const [loginError, setLoginError] = useState("");
-    const [googleError, setGoogleError] = useState("");
     const [showPassword, setShowPassword] = useState(false);
 
     // This represents the ACTIVE / CENTER card.
     const [activeIndex, setActiveIndex] = useState(2);
 
     const [isHovered, setIsHovered] = useState(false);
-    const cachedLanding = React.useMemo(() => getCachedLandingData(), []);
-    const cachedAlumni = React.useMemo(
-        () => (Array.isArray(cachedLanding?.showcaseAlumni) ? cachedLanding.showcaseAlumni.slice(0, 8) : []),
-        [cachedLanding]
-    );
-    const [alumniList, setAlumniList] = useState(cachedAlumni);
-    const [landingStats, setLandingStats] = useState(cachedLanding?.stats || null);
-    const [alumniLoading, setAlumniLoading] = useState(cachedAlumni.length === 0);
-
-    useEffect(() => {
-        let mounted = true;
-        getLandingData()
-            .then((data) => {
-                if (!mounted) return;
-                const payload = data?.data || data;
-                if (payload?.stats) {
-                    setLandingStats(payload.stats);
-                }
-                const list =
-                    Array.isArray(payload?.showcaseAlumni) && payload.showcaseAlumni.length > 0
-                        ? payload.showcaseAlumni.slice(0, 8)
-                        : [];
-                if (list.length > 0) {
-                    setAlumniList(list);
-                    setActiveIndex((idx) => idx % list.length);
-                }
-            })
-            .catch(() => {})
-            .finally(() => {
-                if (mounted) setAlumniLoading(false);
-            });
-        return () => {
-            mounted = false;
-        };
-    }, []);
 
 
     /*
      * Move carousel forward.
      */
     const nextSlide = () => {
-        if (alumniList.length === 0) return;
-        setActiveIndex((current) => {
-            const safe = Number.isFinite(current) ? current : 0;
-            return (safe + 1) % alumniList.length;
-        });
+        setActiveIndex((current) => (current + 1) % alumni.length);
     };
 
 
@@ -95,125 +153,24 @@ function Login() {
      * Move carousel backward.
      */
     const previousSlide = () => {
-        if (alumniList.length === 0) return;
-        setActiveIndex((current) => {
-            const safe = Number.isFinite(current) ? current : 0;
-            return (safe - 1 + alumniList.length) % alumniList.length;
-        });
+        setActiveIndex(
+            (current) => (current - 1 + alumni.length) % alumni.length
+        );
     };
 
 
     /*
-     * Automatically move every 3 seconds when visible and not hovered.
+     * Automatically move every 5.5 seconds.
      */
     useEffect(() => {
-        if (isHovered || alumniList.length === 0) return;
+        if (isHovered) return;
 
         const timer = setInterval(() => {
-            if (typeof document !== "undefined" && document.hidden) return;
-            setActiveIndex((current) => {
-                const safe = Number.isFinite(current) ? current : 0;
-                return (safe + 1) % alumniList.length;
-            });
+            nextSlide();
         }, 3000);
 
         return () => clearInterval(timer);
-    }, [isHovered, alumniList.length]);
-
-    useEffect(() => {
-        const error = searchParams.get("error");
-        const statusParam = searchParams.get("status");
-        const token = searchParams.get("token");
-        const refreshToken = searchParams.get("refreshToken");
-
-        if (statusParam === "PENDING" || statusParam === "REJECTED") {
-            navigate("/register", {
-                replace: true,
-                state: {
-                    registrationStatus: {
-                        status: statusParam === "REJECTED" ? "rejected" : "pending",
-                        email: searchParams.get("email") || "",
-                        reason: searchParams.get("reason") || "",
-                        referenceId: searchParams.get("ref") || "—",
-                        firstName: searchParams.get("name") || "",
-                    },
-                },
-            });
-            return;
-        }
-
-        // Google login failed
-        if (error) {
-            setGoogleError(error);
-
-            const params = new URLSearchParams(searchParams);
-            params.delete("error");
-
-            setSearchParams(params, { replace: true });
-            return;
-        }
-
-        // Google login successful
-        if (token) {
-            try {
-                // Decode JWT payload (base64url -> base64)
-                const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-                const payload = JSON.parse(atob(base64));
-
-                const role = (payload.role || "").toUpperCase();
-
-                if (!role) {
-                    console.error("Role missing from Google token");
-                    setGoogleError("Unable to determine your account role.");
-                    return;
-                }
-
-                // Store Google login session
-                setSession({
-                    token,
-                    refreshToken,
-                    role,
-                    user: {
-                        id: payload.id,
-                        displayName: payload.displayName,
-                        email: payload.email,
-                        photo: payload.photo,
-                        role: payload.role,
-                    },
-                });
-
-                // Remove token from URL
-                const params = new URLSearchParams(searchParams);
-                params.delete("token");
-                params.delete("refreshToken");
-
-                setSearchParams(params, { replace: true });
-
-                // Redirect based on role
-                switch (role) {
-                    case "STUDENT":
-                        navigate("/student");
-                        break;
-
-                    case "ADMIN":
-                        navigate("/admin");
-                        break;
-
-                    case "ALUMNI":
-                        navigate("/alumni");
-                        break;
-
-                    default:
-                        setGoogleError("Invalid user role.");
-                        break;
-                }
-            } catch (error) {
-                console.error("Google token processing failed:", error);
-                setGoogleError("Unable to complete Google login.");
-            }
-        }
-    }, [searchParams, setSearchParams, navigate]);
-
+    }, [isHovered]);
 
 
     /*
@@ -249,12 +206,12 @@ function Login() {
     const getRelativePosition = (index) => {
         let difference = index - activeIndex;
 
-        if (difference > alumniList.length / 2) {
-            difference -= alumniList.length;
+        if (difference > alumni.length / 2) {
+            difference -= alumni.length;
         }
 
-        if (difference < -alumniList.length / 2) {
-            difference += alumniList.length;
+        if (difference < -alumni.length / 2) {
+            difference += alumni.length;
         }
 
         return difference;
@@ -264,12 +221,81 @@ function Login() {
     /*
      * Only render the cards that should actually be visible.
      */
-    const visibleCards = alumniList.filter((_, index) => {
+    const visibleCards = alumni.filter((_, index) => {
         const position = getRelativePosition(index);
 
         return position >= -2 && position <= 2;
     });
 
+
+    /*
+     * Handle Google OAuth callback (?code=..., ?error=..., ?status=...)
+     */
+    useEffect(() => {
+        const error = searchParams.get("error");
+        const statusParam = searchParams.get("status");
+        const code = searchParams.get("code");
+
+        if (statusParam === "PENDING" || statusParam === "REJECTED") {
+            navigate("/register", {
+                replace: true,
+                state: {
+                    registrationStatus: {
+                        status: statusParam === "REJECTED" ? "rejected" : "pending",
+                        email: searchParams.get("email") || "",
+                        reason: searchParams.get("reason") || "",
+                        referenceId: searchParams.get("ref") || "—",
+                        firstName: searchParams.get("name") || "",
+                    },
+                },
+            });
+            return;
+        }
+
+        if (error) {
+            toast.error(error);
+            const params = new URLSearchParams(searchParams);
+            params.delete("error");
+            setSearchParams(params, { replace: true });
+            return;
+        }
+
+        if (!code || handledOAuthCodeRef.current === code) return;
+        handledOAuthCodeRef.current = code;
+
+        (async () => {
+            try {
+                const data = await exchangeOAuthCode(code);
+                const role = data?.user?.role ? String(data.user.role).toUpperCase() : "";
+
+                if (!data?.token || !role) {
+                    toast.error("Google login succeeded, but session details are missing.");
+                    return;
+                }
+
+                setSession({
+                    token: data.token,
+                    refreshToken: data.refreshToken,
+                    role,
+                    user: data.user,
+                });
+
+                const params = new URLSearchParams(searchParams);
+                params.delete("code");
+                setSearchParams(params, { replace: true });
+
+                toast.success("Login successful");
+                navigate(getRoleHomePath(role), { replace: true });
+            } catch (err) {
+                const params = new URLSearchParams(searchParams);
+                params.delete("code");
+                setSearchParams(params, { replace: true });
+                toast.error(
+                    err?.response?.data?.message || "Unable to complete Google login."
+                );
+            }
+        })();
+    }, [searchParams, setSearchParams, navigate]);
 
     /*
      * Login handler.
@@ -278,12 +304,12 @@ function Login() {
         event.preventDefault();
 
         if (!username.trim()) {
-            setLoginError("Please enter your username");
+            toast.error("Please enter your username");
             return;
         }
 
         if (!password.trim()) {
-            setLoginError("Please enter your password");
+            toast.error("Please enter your password");
             return;
         }
 
@@ -293,94 +319,27 @@ function Login() {
                 password,
             });
 
-            console.log("Login response:", data);
-
-            const token = data.token;
-            const user = data.user;
-            // Get role from backend response
-            const role = (
-                data.role ||
-                data.user?.role ||
-                ""
-            ).toUpperCase();
-
-            if (!token) {
-                toast.error("Login successful, but authentication token is missing.");
+            const role = data?.user?.role ? String(data.user.role).toUpperCase() : "";
+            if (!data?.token || !role) {
+                toast.error("Login successful, but session details are missing.");
                 return;
             }
 
-            if (!role) {
-                toast.error("Login successful, but user role is missing.");
-                console.error("Role missing from login response:", data);
-                return;
-            }
-
-            // Store login session
             setSession({
-                token,
+                token: data.token,
                 refreshToken: data.refreshToken,
                 role,
-                user,
+                user: data.user,
             });
 
             toast.success("Login successful");
-
-            // Redirect according to role
-            switch (role) {
-                case "STUDENT":
-                    navigate("/student");
-                    break;
-
-                case "ADMIN":
-                    navigate("/admin");
-                    break;
-
-                case "ALUMNI":
-                    navigate("/alumni");
-                    break;
-
-                default:
-                    toast.error("Invalid user role.");
-                    console.error("Unknown role:", role);
-                    break;
-            }
-
+            navigate(getRoleHomePath(role), { replace: true });
         } catch (error) {
-            console.error(
-                "Login failed:",
-                error.response?.data || error
-            );
-            // User is pending / rejected or not registered
-            if (error.response?.status === 403) {
-                const errData = error.response?.data || {};
-                if (errData.status === "PENDING" || errData.status === "REJECTED") {
-                    navigate("/register", {
-                        state: {
-                            registrationStatus: {
-                                status: errData.status === "REJECTED" ? "rejected" : "pending",
-                                email: errData.email || username,
-                                reason: errData.reason || "",
-                                referenceId: errData.referenceId || "—",
-                                firstName: errData.firstName || "",
-                            },
-                        },
-                    });
-                    return;
-                }
-                navigate("/register", {
-                    state: {
-                        username: username,
-                    },
-                });
-
-                return;
-            }
-            const message =
+            toast.error(
                 error.response?.data?.message ||
                 error.response?.data?.detail ||
-                "Invalid password or email.";
-
-            setLoginError(message);
+                "Login failed"
+            );
         }
     };
     const handleGoogleSignup = async () => {
@@ -391,8 +350,7 @@ function Login() {
         } catch (error) {
             console.error("Google signup failed:", error);
 
-            setGoogleError(
-                error.response?.data?.message ||
+            toast.error(
                 error.response?.data?.detail ||
                 "Google signup failed"
             );
@@ -419,15 +377,26 @@ function Login() {
 
                 <section className={styles["alumni-section"]}>
 
+                    {/* VEC QUOTE */}
+                    <div className={styles["vec-quote"]} aria-hidden="true">
+                        <p>
+                            <span>Once a VECian</span>
+                            <span>Always a VECian</span>
+                        </p>
+
+                        <div className={styles["vec-quote-line"]}></div>
+                    </div>
+
                     {/* BRAND */}
                     <div className={styles["college-brand"]}>
 
                         <div className={styles["brand-symbol"]}>
-                            <img src={VecLogo} alt="VEC" />
+                            <span>✦</span>
                         </div>
 
                         <div className={styles["brand-text"]}>
-                            <h2>VEC <span>CONNECT</span></h2>
+                            <h2>VELAMMAL</h2>
+                            <p>ENGINEERING COLLEGE</p>
                         </div>
 
                     </div>
@@ -480,26 +449,9 @@ function Login() {
 
 
                         <div className={styles["alumni-carousel"]}>
-                            {alumniList.length === 0 && alumniLoading ? (
-                                <div
-                                    className={`${styles["alumni-card"]} ${styles["card-active"]}`}
-                                    style={{
-                                        display: "flex",
-                                        flexDirection: "column",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        gap: 12,
-                                        padding: 16,
-                                        background: "#fff",
-                                    }}
-                                >
-                                    <SkeletonCircle size={74} />
-                                    <SkeletonBox width="70%" height={14} />
-                                    <SkeletonBox width="52%" height={11} />
-                                </div>
-                            ) : (
-                                visibleCards.map((person) => {
-                                const position = getRelativePosition(alumniList.indexOf(person));
+
+                            {visibleCards.map((person) => {
+                                const position = getRelativePosition(person.id - 1);
                                 let cardClass = styles["alumni-card"];
 
                                 if (position === -2) {
@@ -521,8 +473,7 @@ function Login() {
                                         key={person.id}
                                         className={cardClass}
                                         onClick={() => {
-                                            const idx = alumniList.indexOf(person);
-                                            if (idx >= 0) setActiveIndex(idx);
+                                            setActiveIndex(person.id - 1);
                                         }}
                                     >
 
@@ -535,6 +486,11 @@ function Login() {
                                             />
 
                                             <div className={styles["image-overlay"]}></div>
+
+                                            <div className={styles["batch-badge"]}>
+                                                '{person.batch.slice(-2)}
+                                            </div>
+
                                         </div>
 
 
@@ -557,8 +513,7 @@ function Login() {
 
                                     </article>
                                 );
-                            })
-                            )}
+                            })}
 
                         </div>
 
@@ -579,7 +534,7 @@ function Login() {
 
                     <div className={styles["carousel-indicators"]}>
 
-                        {alumniList.map((person, index) => (
+                        {alumni.map((person, index) => (
                             <button
                                 type="button"
                                 key={person.id}
@@ -604,35 +559,40 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <span className={styles["stat-icon-box"]} aria-hidden="true">
-                                <Users size={19} />
-                            </span>
+                            <Users size={25} />
 
                             <div>
-                                <strong>
-                                    {landingStats
-                                        ? `${landingStats.alumniCount ?? 0}${landingStats.alumniSuffix || "+"}`
-                                        : "—"}
-                                </strong>
+                                <strong>25,000+</strong>
                                 <span>Alumni Network</span>
                             </div>
 
                         </div>
 
+
                         <div className={styles["stat-divider"]}></div>
+
 
                         <div className={styles["stat-item"]}>
 
-                            <span className={styles["stat-icon-box"]} aria-hidden="true">
-                                <BriefcaseBusiness size={19} />
-                            </span>
+                            <Globe2 size={25} />
 
                             <div>
-                                <strong>
-                                    {landingStats?.companiesCount != null
-                                        ? `${landingStats.companiesCount}+`
-                                        : "—"}
-                                </strong>
+                                <strong>30+</strong>
+                                <span>Countries</span>
+                            </div>
+
+                        </div>
+
+
+                        <div className={styles["stat-divider"]}></div>
+
+
+                        <div className={styles["stat-item"]}>
+
+                            <BriefcaseBusiness size={25} />
+
+                            <div>
+                                <strong>500+</strong>
                                 <span>Leading Companies</span>
                             </div>
 
@@ -644,17 +604,11 @@ function Login() {
 
                         <div className={styles["stat-item"]}>
 
-                            <span className={styles["stat-icon-box"]} aria-hidden="true">
-                                <BarChart3 size={19} />
-                            </span>
+                            <BarChart3 size={25} />
 
                             <div>
-                                <strong>
-                                    {landingStats?.opportunitiesCount != null
-                                        ? `${landingStats.opportunitiesCount}+`
-                                        : "—"}
-                                </strong>
-                                <span>Active Opportunities</span>
+                                <strong>∞</strong>
+                                <span>Success Stories</span>
                             </div>
 
                         </div>
@@ -734,11 +688,6 @@ function Login() {
 
                                 <span>Continue with Google</span>
                             </button>
-                            {googleError && (
-                                <p className={styles["google-error"]}>
-                                    {googleError}
-                                </p>
-                            )}
                             <br />
                             <button
                                 type="button"
@@ -786,10 +735,9 @@ function Login() {
                                         type="text"
                                         placeholder="Enter your username"
                                         value={username}
-                                        onChange={(event) => {
-                                            setUsername(event.target.value),
-                                                setLoginError("")
-                                        }}
+                                        onChange={(event) =>
+                                            setUsername(event.target.value)
+                                        }
                                     />
                                 </div>
                             </div>
@@ -812,10 +760,9 @@ function Login() {
                                         type={showPassword ? "text" : "password"}
                                         placeholder="Enter your password"
                                         value={password}
-                                        onChange={(event) => {
-                                            setPassword(event.target.value),
-                                                setLoginError("")
-                                        }}
+                                        onChange={(event) =>
+                                            setPassword(event.target.value)
+                                        }
                                     />
 
                                     <button
@@ -838,11 +785,7 @@ function Login() {
                                     </button>
                                 </div>
                             </div>
-                            {loginError && (
-                                <p className={styles["login-error"]}>
-                                    {loginError}
-                                </p>
-                            )}
+
 
                             {/* LOGIN BUTTON */}
                             <button
@@ -853,19 +796,6 @@ function Login() {
 
                                 <span>LOGIN</span>
                             </button>
-
-                            <div
-                                className={styles["signup-reference"]}
-                                style={{ marginTop: "14px", marginBottom: 0 }}
-                            >
-                                <span>New user?</span>
-                                <button
-                                    type="button"
-                                    onClick={() => navigate("/register")}
-                                >
-                                    Sign up
-                                </button>
-                            </div>
 
                         </form>
                         {/* FOOTER */}
